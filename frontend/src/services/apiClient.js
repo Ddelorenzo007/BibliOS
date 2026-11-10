@@ -36,9 +36,9 @@ function toQueryString(params = {}) {
     return qs ? `?${qs}` : '';
 }
 
+// apiClient.js
 async function request(method, path, body) {
     const headers = {};
-    
     const token = await getToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -58,9 +58,10 @@ async function request(method, path, body) {
     });
 
     let data = null;
-    try { data = await res.json(); } catch (_) { /* respuesta sin cuerpo JSON */ }
+    try { data = await res.json(); } catch (_) {}
 
-    if (res.status === 401) {
+    // SI ES 401 Y NO ES EL LOGIN -> Limpiar sesión y redirigir
+    if (res.status === 401 && path !== '/auth/login') {
         await clearToken();
         localStorage.removeItem('biblios_session');
         if (!window.location.hash.includes('/login') && window.location.pathname !== '/login') {
