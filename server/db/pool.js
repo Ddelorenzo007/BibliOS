@@ -1,8 +1,6 @@
 const { Pool, types } = require('pg');
 require('dotenv').config();
 
-console.log("🔍 Password en memoria:", process.env.PGPASSWORD);
-
 types.setTypeParser(20, (val) => parseInt(val, 10));
 
 // Si existe DATABASE_URL (ej. en el servidor), la usa.
