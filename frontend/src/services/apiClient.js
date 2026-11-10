@@ -1,16 +1,23 @@
 // ============================================================================
-// Cliente HTTP que reemplaza preload.js/IPC para todo lo relacionado a datos.
+// Cliente HTTP con soporte seguro para safeStorage en Electron
 // ============================================================================
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
-// Ahora el token lo obtiene de forma asíncrona usando el puente seguro de Electron.
-// Si no está en Electron (ej. navegador web en desarrollo), usa localStorage como fallback.
 async function getToken() {
     if (window.authAPI && window.authAPI.getToken) {
         return await window.authAPI.getToken();
     }
     return localStorage.getItem('biblios_token');
+}
+
+async function saveToken(token) {
+    if (!token) return;
+    if (window.authAPI && window.authAPI.saveToken) {
+        await window.authAPI.saveToken(token);
+    } else {
+        localStorage.setItem('biblios_token', token);
+    }
 }
 
 async function clearToken() {
@@ -32,7 +39,6 @@ function toQueryString(params = {}) {
 async function request(method, path, body) {
     const headers = {};
     
-    // Esperamos el token cifrado desde safeStorage antes de armar la petición
     const token = await getToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -79,14 +85,12 @@ window.electronAPI = {
     login: async (usuario, password) => {
         const resultado = await post('/auth/login', { usuario, password });
         
-        // Ya NO hacemos setToken() en localStorage acá. 
-        // Devolvemos el token explícitamente para que useAuth.js lo encripte.
-        return { 
-            success: resultado.success, 
-            message: resultado.message, 
-            usuario: resultado.usuario,
-            token: resultado.token 
-        };
+        // Al recibir la respuesta exitosa, se guarda el token usando el canal seguro
+        if (resultado.success && resultado.token) {
+            await saveToken(resultado.token);
+        }
+        
+        return resultado;
     },
     logout: async () => await clearToken(),
 
@@ -162,9 +166,9 @@ window.electronAPI = {
     getSociosConMasPrestamos: (limit = 10) => get(`/reportes/socios-mas-prestamos${toQueryString({ limit })}`),
     getEstadisticasMensuales: (meses = 6) => get(`/reportes/estadisticas-mensuales${toQueryString({ meses })}`),
 
-    // ===== SISTEMA ACADÉMICO (BD .bak) =====
+    // ===== SISTEMA ACADÉMICO =====
     buscarEnSistemaAcademico: (dni) => get(`/academico/buscar/${dni}`),
 
-    // ===== DATOS FICTICIOS DE DEMOSTRACIÓN =====
+    // ===== DATOS DEMO =====
     insertSampleData: () => post('/seed-demo'),
 };

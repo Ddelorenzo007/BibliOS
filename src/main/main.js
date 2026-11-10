@@ -3,22 +3,23 @@ const path = require('path');
 const fs = require('fs');
 const { registerDialogsIPC } = require('./dialogs');
 
-// Ruta del archivo binario donde se guardará el token cifrado por el SO
-const TOKEN_FILE_PATH = path.join(app.getPath('userData'), 'session_token.bin');
+// Función helper para obtener la ruta del token solo cuando 'app' esté listo
+function getTokenFilePath() {
+    return path.join(app.getPath('userData'), 'session_token.bin');
+}
 
-// Mantener una referencia global del objeto de ventana
 let mainWindow;
 let databaseHandlers;
-const dbQueries = require('../../server/db/queries'); // Ajusta los niveles de ruta según corresponda
 
 // === IPC Handlers para Autenticación Segura con safeStorage ===
 ipcMain.handle('auth:saveToken', async (event, token) => {
     try {
+        if (!token) return { success: false, error: 'Token no provisto' };
         if (!safeStorage.isEncryptionAvailable()) {
             throw new Error('El cifrado nativo del SO no está disponible.');
         }
         const encryptedBuffer = safeStorage.encryptString(token);
-        fs.writeFileSync(TOKEN_FILE_PATH, encryptedBuffer);
+        fs.writeFileSync(getTokenFilePath(), encryptedBuffer);
         return { success: true };
     } catch (error) {
         console.error('Error al cifrar token con safeStorage:', error);
@@ -28,11 +29,12 @@ ipcMain.handle('auth:saveToken', async (event, token) => {
 
 ipcMain.handle('auth:getToken', async () => {
     try {
-        if (!fs.existsSync(TOKEN_FILE_PATH)) return null;
+        const tokenPath = getTokenFilePath();
+        if (!fs.existsSync(tokenPath)) return null;
         if (!safeStorage.isEncryptionAvailable()) {
             throw new Error('El cifrado nativo del SO no está disponible.');
         }
-        const encryptedBuffer = fs.readFileSync(TOKEN_FILE_PATH);
+        const encryptedBuffer = fs.readFileSync(tokenPath);
         return safeStorage.decryptString(encryptedBuffer);
     } catch (error) {
         console.error('Error al descifrar token con safeStorage:', error);
@@ -42,8 +44,9 @@ ipcMain.handle('auth:getToken', async () => {
 
 ipcMain.handle('auth:removeToken', async () => {
     try {
-        if (fs.existsSync(TOKEN_FILE_PATH)) {
-            fs.unlinkSync(TOKEN_FILE_PATH);
+        const tokenPath = getTokenFilePath();
+        if (fs.existsSync(tokenPath)) {
+            fs.unlinkSync(tokenPath);
         }
         return { success: true };
     } catch (error) {
@@ -52,9 +55,11 @@ ipcMain.handle('auth:removeToken', async () => {
     }
 });
 
+// NOTA: Se mantiene la llamada a la API REST centralizada para búsquedas académicas
 ipcMain.handle('buscarEnSistemaAcademico', async (event, dni) => {
     try {
-        return await dbQueries.buscarPersonaEnSistemaAcademico(dni);
+        // En producción el cliente consume la API en Node.js (Docker/Ubuntu)
+        return await window.electronAPI.buscarEnSistemaAcademico(dni);
     } catch (error) {
         console.error('Error en IPC buscarEnSistemaAcademico:', error);
         throw error;
@@ -110,7 +115,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   try {
-    console.log('Manejadores de base de datos inicializados');
+    console.log('Aplicación e IPC Handlers inicializados correctamente');
     createWindow();
     setupAppEvents();
     registerDialogsIPC();
@@ -144,20 +149,6 @@ function setupAppEvents() {
       app.exit(1);
     }
   });
-}
-
-if (process.env.NODE_ENV === 'development') {
-  process.env.NODE_ENV = 'development';
-} else {
-  process.env.NODE_ENV = 'production';
-}
-
-if (process.defaultApp) {
-  if (process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient('biblios', process.execPath, [path.resolve(process.argv[1])]);
-  }
-} else {
-  app.setAsDefaultProtocolClient('biblios');
 }
 
 module.exports = { mainWindow, databaseHandlers };
