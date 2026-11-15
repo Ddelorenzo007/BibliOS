@@ -1414,13 +1414,25 @@ const sql = require('mssql');
 const dbConfigAcademica = {
     user: 'sa',
     password: 'DeployUser2026$',
-    server: 'host.docker.internal',
-    database: 'SysAcad', // El nombre real de la base del .bak en tu SSMS
+    server: '192.168.7.21',
+    port: 1954,
+    database: 'sysacad',
     options: {
         encrypt: false,
         trustServerCertificate: true
     }
 };
+
+async function testConexionAcademica() {
+    try {
+        const pool = await sql.connect(dbConfigAcademica);
+        const result = await pool.request().query('SELECT COUNT(*) as total FROM Persona');
+        console.log('\nCantidad de filas en Persona:', result.recordset[0].total);
+        await pool.close();
+    } catch (err) {
+        console.error('Error conectando a la BD Académica:', err);
+    }
+}
 
 async function buscarPersonaEnSistemaAcademico(dni) {
     try {
