@@ -28,29 +28,34 @@ Stack validado con el Área de TIC de UTN FRLP:
 ## Arquitectura
 
 **Arquitectura actual (Producción / Despliegue):**
+```text
 Electron (cliente de escritorio, instalado en cada puesto)
-<br>
-└─ HTTP ──> API Node.js + Express (contenedor Docker)
-<br>
-└─ PostgreSQL (contenedor Docker)
+  └─ HTTP ──> API Node.js + Express (contenedor Docker)
+                └─ PostgreSQL (contenedor Docker)
+```
 
 La lógica de negocio y el acceso a datos viven en el servidor backend (Node.js/Express) utilizando PostgreSQL como motor de base de datos definitivo, mientras que Electron actúa como cliente liviano de escritorio interactuando vía HTTP.
 
 ## Estructura del proyecto
-BibliOS/<br>
-├── server/                 # Backend Node.js (Express + PostgreSQL)<br>
-│   ├── db/                 # Conexión a BD, queries y esquemas SQL<br>
-│   ├── middleware/         # Autenticación y seguridad<br>
-│   ├── routes/             # Endpoints de la API REST<br>
-│   └── index.js            # Punto de entrada de la API<br>
-├── frontend/               # Interfaz React (Vite) / Cliente Electron<br>
-│   └── src/<br>
-│       ├── context/        # Estado global (DataContext, etc.)<br>
-│       ├── hooks/          # Autenticación y lógica de UI<br>
-│       ├── utils/          # Conexiones externas (Open Library, etc.)<br>
-│       └── *.jsx, *.css    # Pantallas y estilos (Dashboard, Obras, Socios, etc.)<br>
-├── docker-compose.yml      # Orquestador de contenedores (API + PostgreSQL)<br>
-└── package.json<br>
+
+```text
+bibliotecaFRLP/
+├── server/                     # Backend Node.js (Express + PostgreSQL)
+│   ├── db/                     # Conexión a BD, queries y esquema init.sql
+│   ├── middleware/             # Autenticación y seguridad
+│   ├── routes/                 # Endpoints de la API REST
+│   ├── docker-compose.yml      # Orquestador de contenedores (API + PostgreSQL)
+│   ├── Dockerfile              # Imagen de la API Node.js
+│   └── index.js                # Punto de entrada de la API
+├── frontend/                   # Interfaz React (Vite) / Cliente Electron
+│   └── src/
+│       ├── context/            # Estado global (DataContext, etc.)
+│       ├── hooks/              # Autenticación y lógica de UI
+│       ├── utils/              # Conexiones externas (Open Library, etc.)
+│       └── *.jsx, *.css        # Pantallas y estilos (Dashboard, Obras, Socios, etc.)
+└── package.json
+```
+
 ## Módulos implementados
 
 | Módulo | Estado |
@@ -68,7 +73,7 @@ BibliOS/<br>
 | Usuario administrador (alta de bibliotecarios / control de estados) | ✅ Funcional |
 | Reportes (obras más prestadas, estadísticas mensuales, etc.) | ✅ Funcional |
 | Migración a PostgreSQL + Express + Docker | ✅ Funcional |
-| Integración con sistema académico de UTN (SysAcad) | 🔴 Pendiente |
+| Integración con sistema académico de UTN (SysAcad) | 🟡 Desarrollado (requiere red interna UTN) |
 
 ## Cómo iniciar el proyecto en una máquina nueva (Paso a paso)
 
@@ -84,11 +89,13 @@ Asegurate de tener instalado en tu equipo:
 Abrí una terminal en la carpeta donde quieras clonar el proyecto y ejecutá:
 
 ```bash
-git clone https://github.com/frlputn/bibliotecaFRLP
+git clone [https://github.com/Ddelorenzo007/BibliOS](https://github.com/Ddelorenzo007/BibliOS)
 cd BibliOS
 ```
+
 Luego, instalá las dependencias tanto en la raíz (para el cliente/frontend) como en el servidor:
-```
+
+```bash
 # Instalar dependencias del cliente y Electron
 npm install
 
@@ -97,32 +104,58 @@ cd server
 npm install
 cd ..
 ```
-### 3. Levantar los servicios con Docker (Backend + Base de datos)
-Desde la raíz del proyecto, usá Docker Compose para poner en marcha PostgreSQL y la API de Node.js:
+
+### 3. Configurar variables de entorno del servidor
+Dentro de la carpeta `server/`, copiá las variables de entorno:
+
+Para windows:
 ```
+copy .env.example .env
+```
+
+Para Linux:
+```
+cp .env.example .env
+```
+
+Y realizar lo mismo dentro de la carpeta `frontend/`.
+### 4. Levantar los servicios con Docker (Backend + Base de datos)
+Desde la carpeta `server/`, ejecutá Docker Compose para inicializar PostgreSQL (con el esquema automático de `server/db/init.sql`) y la API de Node.js:
+
+```bash
+cd server
 docker compose up --build -d
 ```
-Este comando compilará el contenedor de la API y levantará la base de datos PostgreSQL de forma automática. Podés verificar que todo esté OK corriendo:
-```
+
+Podés verificar que ambos contenedores estén corriendo con:
+
+```bash
 docker compose ps
 ```
-### 4. Iniciar la aplicación de escritorio (Electron)
-Una vez que el backend y la base de datos estén corriendo en Docker, iniciá la interfaz gráfica de Electron ejecutando:
-```
+
+### 5. Iniciar la aplicación de escritorio (Electron)
+Volvé a la raíz del proyecto y ejecutá la interfaz gráfica de Electron:
+
+```bash
+cd ..
 npm run dev
 ```
-### 5. Primer ingreso y datos de prueba
-1. Iniciar sesión: La primera vez que el sistema se conecta a la base de datos vacía, genera automáticamente un usuario administrador por defecto:<br>
-Usuario: admin<br>
-Contraseña: biblios2026
-2. Cargar datos ficticios de prueba (opcional): con la app abierta, podés abrir las DevTools de Electron (Ctrl+Shift+I → pestaña Console) y ejecutar:<br>
-```
-await window.electronAPI.insertSampleData()
-```
-### 6. Build de producción
+
+### 6. Primer ingreso y datos de prueba
+1. **Iniciar sesión:** La primera vez que la API se conecta a la base de datos vacía, genera automáticamente un usuario administrador por defecto:
+   - **Usuario:** `admin`
+   - **Contraseña:** `biblios2026`
+2. **Cargar datos ficticios de prueba (opcional):** con la app abierta, podés abrir las DevTools de Electron (`Ctrl + Shift + I` → pestaña *Console*) y ejecutar:
+   ```javascript
+   await window.electronAPI.insertSampleData()
+   ```
+
+### 7. Build de producción
 Si necesitás generar el instalador ejecutable de la aplicación de escritorio para distribución:
-```
+
+```bash
 npm run build
 ```
+
 ## Licencia
 Este proyecto está licenciado bajo la licencia MIT. Puede utilizarse, modificarse y distribuirse libremente con atribución.
