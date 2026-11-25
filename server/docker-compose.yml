@@ -11,6 +11,12 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     logging:
       driver: "json-file"
       options:
@@ -22,12 +28,23 @@ services:
     container_name: biblios_api
     restart: unless-stopped
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 3001
       DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}
+      PGUSER: ${DB_USER}
+      PGPASSWORD: ${DB_PASSWORD}
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${DB_NAME}
       JWT_SECRET: ${JWT_SECRET}
+      SYSACAD_HOST: ${SYSACAD_HOST}
+      SYSACAD_PORT: ${SYSACAD_PORT}
+      SYSACAD_DB: ${SYSACAD_DB}
+      SYSACAD_USER: ${SYSACAD_USER}
+      SYSACAD_PASSWORD: ${SYSACAD_PASSWORD}
     ports:
       - "3001:3001"
     logging:

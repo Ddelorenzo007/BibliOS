@@ -1,32 +1,5 @@
 const crypto = require('crypto');
 const pool = require('./pool');
-const bcrypt = require('bcrypt');
-
-// const inicializarAdmin = async () => {
-//     try {
-//         const check = await pool.query("SELECT * FROM usuarios WHERE usuario = 'admin'");
-        
-//         if (check.rows.length === 0) {
-//             console.log("Generando usuario administrador base...");
-            
-//             const salt = await bcrypt.genSalt(10);
-//             const hash = await bcrypt.hash('biblios2026', salt);
-            
-//             await pool.query(
-//                 `INSERT INTO usuarios (usuario, passwordHash, salt, nombre, rol, estado) 
-//                  VALUES ($1, $2, $3, $4, $5, $6)`,
-//                 ['admin', hash, salt, 'Administrador Sistema', 'administrador', 'activo']
-//             );
-            
-//             console.log("⭐ Usuario 'admin' creado exitosamente.");
-//         }
-//     } catch (error) {
-//         console.error("Error al inicializar el admin base:", error);
-//     }
-// };
-
-// // Llamamos a la función directamente al cargar el archivo
-// inicializarAdmin();
 
 // ============================================================================
 // Traducción de la lógica de negocio de src/main/database/database.js
