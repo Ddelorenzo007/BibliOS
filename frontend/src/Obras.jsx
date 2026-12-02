@@ -194,16 +194,29 @@ export default function Obras() {
   };
   const cancelDelete = () => { setObraToDelete(null); setShowDeleteConfirm(false); };
 
-  const handleEditClick = (obra) => {
-    setObraToEdit(obra);
-    setEditFormData({
-      titulo: obra.titulo, subtitulo: obra.subtitulo || '', categoria: obra.categoria || '',
-      editorial: obra.editorial || '', lugarPublicacion: obra.lugarPublicacion || '',
-      anioPublicacion: obra.anioPublicacion || '', edicion: obra.edicion || '',
-      idioma: obra.idioma || '', descripcion: obra.descripcion || '', cabecera: obra.cabecera || ''
-    });
-    setEditPersonas(obra.personas && obra.personas.length > 0 ? obra.personas.map(p => ({ nombre: p.nombre, apellido: p.apellido || '', rol: p.rol })) : [{ nombre: '', apellido: '', rol: 'autor' }]);
-    setShowEditModal(true);
+  const handleEditClick = async (obra) => {
+    try {
+      const obraCompleta = window.electronAPI?.getObraById
+        ? await window.electronAPI.getObraById(obra.id)
+        : obra;
+      const data = obraCompleta || obra;
+      setObraToEdit(data);
+      setEditFormData({
+        titulo: data.titulo, subtitulo: data.subtitulo || '', categoria: data.categoria || '',
+        editorial: data.editorial || '', lugarPublicacion: data.lugarPublicacion || '',
+        anioPublicacion: data.anioPublicacion || '', edicion: data.edicion || '',
+        idioma: data.idioma || '', descripcion: data.descripcion || '', cabecera: data.cabecera || ''
+      });
+      setEditPersonas(
+        data.personas && data.personas.length > 0
+          ? data.personas.map(p => ({ nombre: p.nombre, apellido: p.apellido || '', rol: p.rol }))
+          : [{ nombre: '', apellido: '', rol: 'autor' }]
+      );
+      setShowEditModal(true);
+    } catch (error) {
+      console.error('Error al cargar obra para editar:', error);
+      await showError({ message: 'No se pudo cargar la obra', detail: error.message });
+    }
   };
   const handleEditInputChange = (e) => {
     const { name, value } = e.target;

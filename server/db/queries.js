@@ -396,24 +396,42 @@ async function getObraById(id) {
 
 async function updateObra(id, updates) {
     try {
+        if (updates.titulo !== undefined) {
+            Validators.validateRequired(updates.titulo, 'titulo');
+        }
+        const normalizedUpdates = { ...updates };
+        if (normalizedUpdates.anioPublicacion === '') {
+            normalizedUpdates.anioPublicacion = null;
+        }
+        if (normalizedUpdates.anioPublicacion !== undefined && normalizedUpdates.anioPublicacion !== null) {
+            if (!Validators.validateYear(normalizedUpdates.anioPublicacion)) {
+                throw new Error('El año de publicación no es válido');
+            }
+        }
+
         const camposDirectos = ['titulo', 'subtitulo', 'categoria', 'editorial', 'lugarPublicacion', 'anioPublicacion', 'edicion', 'idioma', 'descripcion', 'cabecera'];
         const fields = [];
         const values = [];
         camposDirectos.forEach(key => {
-            if (updates[key] !== undefined) { values.push(updates[key]); fields.push(`${key} = $${values.length}`); }
+            if (normalizedUpdates[key] !== undefined) {
+                values.push(normalizedUpdates[key]);
+                fields.push(`${key} = $${values.length}`);
+            }
         });
-        if (fields.length > 0) {
-            values.push(id);
-            await pool.query(`UPDATE obras SET ${fields.join(', ')} WHERE id = $${values.length}`, values);
-        }
 
-        if (updates.personas) {
-            await withTransaction(async (client) => {
+        await withTransaction(async (client) => {
+            if (fields.length > 0) {
+                const params = [...values, id];
+                await client.query(`UPDATE obras SET ${fields.join(', ')} WHERE id = $${params.length}`, params);
+            }
+
+            if (normalizedUpdates.personas) {
                 await client.query('DELETE FROM obra_personas WHERE obraId = $1', [id]);
-                for (let idx = 0; idx < updates.personas.length; idx++) {
-                    const p = updates.personas[idx];
+                for (let idx = 0; idx < normalizedUpdates.personas.length; idx++) {
+                    const p = normalizedUpdates.personas[idx];
                     let personaId = p.personaId;
                     if (!personaId) {
+                        Validators.validateRequired(p.nombre, 'nombre de la persona responsable');
                         const existente = await client.query(
                             `SELECT id FROM personas WHERE nombre = $1 AND COALESCE(apellido,'') = COALESCE($2,'')`,
                             [p.nombre, p.apellido || null]
@@ -427,8 +445,8 @@ async function updateObra(id, updates) {
                     }
                     await client.query('INSERT INTO obra_personas (obraId, personaId, rol, orden) VALUES ($1, $2, $3, $4)', [id, personaId, p.rol || 'autor', idx + 1]);
                 }
-            });
-        }
+            }
+        });
 
         await registrarAuditoria(pool, updates.usuarioId, 'modificar', 'obras', id, 'Obra modificada');
         return true;
@@ -451,6 +469,14 @@ async function darDeBajaObra(id, usuarioId) {
             if (parseInt(prestamosActivos.rows[0].count) > 0) {
                 throw new Error(`No se puede dar de baja la obra: tiene ${prestamosActivos.rows[0].count} préstamo(s) activo(s).`);
             }
+            const ejemplaresEnUso = await client.query(`
+                SELECT COUNT(*) as count FROM ejemplares e
+                JOIN tomos t ON e.tomoId = t.id
+                WHERE t.obraId = $1 AND e.estado IN ('prestado', 'reservado')
+            `, [id]);
+            if (parseInt(ejemplaresEnUso.rows[0].count) > 0) {
+                throw new Error(`No se puede dar de baja la obra: tiene ${ejemplaresEnUso.rows[0].count} ejemplar(es) prestado(s) o reservado(s).`);
+            }
             const reservasPendientes = await client.query(
                 `SELECT COUNT(*) as count FROM reservas WHERE obraId = $1 AND estado = 'pendiente'`, [id]
             );
@@ -458,6 +484,13 @@ async function darDeBajaObra(id, usuarioId) {
                 throw new Error(`No se puede dar de baja la obra: tiene ${reservasPendientes.rows[0].count} reserva(s) pendiente(s).`);
             }
             const result = await client.query(`UPDATE obras SET estado = 'inactivo' WHERE id = $1`, [id]);
+            if (result.rowCount > 0) {
+                await client.query(`
+                    UPDATE ejemplares SET estado = 'baja'
+                    WHERE tomoId IN (SELECT id FROM tomos WHERE obraId = $1)
+                      AND estado = 'disponible'
+                `, [id]);
+            }
             return result.rowCount > 0;
         });
         await registrarAuditoria(pool, usuarioId, 'baja', 'obras', id, 'Obra dada de baja');
@@ -668,21 +701,36 @@ async function getSocioById(id) {
 
 async function updateSocio(id, updates) {
     try {
-        if (updates.email !== undefined) {
-            if (!Validators.validateEmail(updates.email)) throw new Error('El email proporcionado no es válido');
-            const emailNorm = updates.email.toLowerCase().trim();
+        const normalizedUpdates = { ...updates };
+        if (normalizedUpdates.legajo !== undefined) {
+            const legajoStr = String(normalizedUpdates.legajo || '').trim();
+            normalizedUpdates.legajo = legajoStr === '' ? null : legajoStr;
+        }
+        if (normalizedUpdates.telefono !== undefined) {
+            const telStr = String(normalizedUpdates.telefono || '').trim();
+            normalizedUpdates.telefono = telStr === '' ? null : telStr;
+        }
+
+        if (normalizedUpdates.email !== undefined) {
+            if (!Validators.validateEmail(normalizedUpdates.email)) throw new Error('El email proporcionado no es válido');
+            const emailNorm = normalizedUpdates.email.toLowerCase().trim();
             const existente = await pool.query('SELECT id FROM socios WHERE LOWER(TRIM(email)) = $1 AND id != $2', [emailNorm, id]);
-            if (existente.rows.length > 0) throw new Error(`Ya existe un socio con el email "${updates.email}".`);
+            if (existente.rows.length > 0) throw new Error(`Ya existe un socio con el email "${normalizedUpdates.email}".`);
         }
-        if (updates.dni !== undefined) {
-            const existente = await pool.query('SELECT id FROM socios WHERE dni = $1 AND id != $2', [updates.dni, id]);
-            if (existente.rows.length > 0) throw new Error(`Ya existe un socio con el DNI "${updates.dni}".`);
+        if (normalizedUpdates.dni !== undefined) {
+            Validators.validateRequired(normalizedUpdates.dni, 'dni');
+            if (!Validators.validateDNI(normalizedUpdates.dni)) throw new Error('El DNI proporcionado no es válido');
+            const existente = await pool.query('SELECT id FROM socios WHERE dni = $1 AND id != $2', [normalizedUpdates.dni, id]);
+            if (existente.rows.length > 0) throw new Error(`Ya existe un socio con el DNI "${normalizedUpdates.dni}".`);
         }
-        if (updates.legajo) {
-            const existente = await pool.query('SELECT id FROM socios WHERE legajo = $1 AND id != $2', [updates.legajo, id]);
-            if (existente.rows.length > 0) throw new Error(`Ya existe un socio con el legajo "${updates.legajo}".`);
+        if (normalizedUpdates.telefono && !Validators.validatePhone(normalizedUpdates.telefono)) {
+            throw new Error('El teléfono debe tener al menos 10 dígitos');
         }
-        if (updates.tipoSocio !== undefined && !Validators.validateTipoSocio(updates.tipoSocio)) {
+        if (normalizedUpdates.legajo) {
+            const existente = await pool.query('SELECT id FROM socios WHERE legajo = $1 AND id != $2', [normalizedUpdates.legajo, id]);
+            if (existente.rows.length > 0) throw new Error(`Ya existe un socio con el legajo "${normalizedUpdates.legajo}".`);
+        }
+        if (normalizedUpdates.tipoSocio !== undefined && !Validators.validateTipoSocio(normalizedUpdates.tipoSocio)) {
             throw new Error('El tipo de socio debe ser alumno, graduado, docente o no_docente');
         }
 
@@ -690,7 +738,7 @@ async function updateSocio(id, updates) {
         const fields = [];
         const values = [];
         camposPermitidos.forEach(key => {
-            if (updates[key] !== undefined) { values.push(updates[key]); fields.push(`${key} = $${values.length}`); }
+            if (normalizedUpdates[key] !== undefined) { values.push(normalizedUpdates[key]); fields.push(`${key} = $${values.length}`); }
         });
         if (fields.length === 0) return false;
         values.push(id);
@@ -815,9 +863,18 @@ async function createPrestamo(prestamoData) {
             }
             if (socio.estado !== 'activo') throw new Error('El socio no está en estado activo');
 
-            const ejemplarRes = await client.query('SELECT * FROM ejemplares WHERE id = $1', [prestamoData.ejemplarId]);
+            const ejemplarRes = await client.query(`
+                SELECT ej.*, o.estado AS "obraEstado", o.titulo AS "obraTitulo"
+                FROM ejemplares ej
+                JOIN tomos t ON ej.tomoId = t.id
+                JOIN obras o ON t.obraId = o.id
+                WHERE ej.id = $1
+            `, [prestamoData.ejemplarId]);
             const ejemplar = ejemplarRes.rows[0];
             if (!ejemplar) throw new Error('El ejemplar especificado no existe');
+            if (ejemplar.obraEstado !== 'activo') {
+                throw new Error(`No se puede registrar el préstamo: la obra "${ejemplar.obraTitulo}" fue dada de baja`);
+            }
 
             // 2. MODIFICAMOS EL CHEQUEO DE SALA
             if (ejemplar.tipoubicacion === 'sala') {
@@ -1399,18 +1456,52 @@ const dbConfigAcademica = {
     server: process.env.SYSACAD_HOST || '',
     port: parseInt(process.env.SYSACAD_PORT || '1433', 10),
     database: process.env.SYSACAD_DB || '',
+    connectionTimeout: 5000,
+    requestTimeout: 5000,
     options: {
         encrypt: false,
         trustServerCertificate: true
     }
 };
 
+let poolAcademico = null;
+let poolAcademicoPromise = null;
+
+async function getPoolAcademico() {
+    if (!dbConfigAcademica.server || !dbConfigAcademica.user || !dbConfigAcademica.password || !dbConfigAcademica.database) {
+        throw new Error('Configuración de SysAcad (SYSACAD_*) incompleta en variables de entorno');
+    }
+    if (poolAcademico && poolAcademico.connected) {
+        return poolAcademico;
+    }
+    if (!poolAcademicoPromise) {
+        const poolInstance = new sql.ConnectionPool(dbConfigAcademica);
+        poolInstance.on('error', (err) => {
+            console.error('Error en pool de BD Académica:', err);
+            if (poolAcademico === poolInstance) {
+                poolAcademico = null;
+            }
+        });
+        poolAcademicoPromise = poolInstance.connect()
+            .then((connected) => {
+                poolAcademico = connected;
+                poolAcademicoPromise = null;
+                return connected;
+            })
+            .catch((err) => {
+                poolAcademico = null;
+                poolAcademicoPromise = null;
+                throw err;
+            });
+    }
+    return poolAcademicoPromise;
+}
+
 async function testConexionAcademica() {
     try {
-        const pool = await sql.connect(dbConfigAcademica);
-        const result = await pool.request().query('SELECT COUNT(*) as total FROM Persona');
+        const acadPool = await getPoolAcademico();
+        const result = await acadPool.request().query('SELECT COUNT(*) as total FROM Persona');
         console.log('\nCantidad de filas en Persona:', result.recordset[0].total);
-        await pool.close();
     } catch (err) {
         console.error('Error conectando a la BD Académica:', err);
     }
@@ -1418,24 +1509,22 @@ async function testConexionAcademica() {
 
 async function buscarPersonaEnSistemaAcademico(dni) {
     try {
-        if (!dbConfigAcademica.server || !dbConfigAcademica.user || !dbConfigAcademica.password || !dbConfigAcademica.database) {
-            throw new Error('Configuración de SysAcad (SYSACAD_*) incompleta en variables de entorno');
-        }
-        await sql.connect(dbConfigAcademica);
-        
-        const result = await sql.query`
-            SELECT 
-                p.nombre AS NombreCompleto,
-                p.mail AS Email,
-                p.telefono AS Telefono,
-                a.legajo AS Legajo
-            FROM 
-                dbo.Persona p
-            LEFT JOIN 
-                dbo.alumno a ON p.numerodocu = a.numerodocu
-            WHERE 
-                p.numerodocu = ${dni}
-        `;
+        const acadPool = await getPoolAcademico();
+        const result = await acadPool.request()
+            .input('dni', sql.VarChar, String(dni))
+            .query(`
+                SELECT 
+                    p.nombre AS NombreCompleto,
+                    p.mail AS Email,
+                    p.telefono AS Telefono,
+                    a.legajo AS Legajo
+                FROM 
+                    dbo.Persona p
+                LEFT JOIN 
+                    dbo.alumno a ON p.numerodocu = a.numerodocu
+                WHERE 
+                    p.numerodocu = @dni
+            `);
 
         if (result.recordset.length === 0) return null;
 

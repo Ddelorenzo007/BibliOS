@@ -113,6 +113,8 @@ export default function Socios() {
           ...prev,
           nombre: persona.nombre || prev.nombre,
           apellido: persona.apellido || prev.apellido,
+          email: persona.email || prev.email,
+          telefono: persona.telefono || prev.telefono,
           tipoSocio: persona.tipoSocio || prev.tipoSocio,
           legajo: persona.legajo || prev.legajo
         }));
