@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { LogIn, User, Calendar, Menu, Users } from 'lucide-react';
-import './gestion.css';
+import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
 import { useData } from './context/DataContext.jsx';
 

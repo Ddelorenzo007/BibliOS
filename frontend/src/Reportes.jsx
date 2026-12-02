@@ -5,7 +5,7 @@ import {
 import {
   Menu, TrendingUp, Users, AlertTriangle, Calendar, BookOpen, Trophy, Search
 } from 'lucide-react';
-import './gestion.css';
+import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
 
 const REPORTES = [

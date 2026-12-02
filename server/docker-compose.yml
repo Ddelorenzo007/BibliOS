@@ -47,6 +47,8 @@ services:
       SYSACAD_PASSWORD: ${SYSACAD_PASSWORD}
     ports:
       - "3001:3001"
+    volumes:
+      - uploads_data:/app/uploads
     logging:
       driver: "json-file"
       options:
@@ -55,3 +57,4 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:

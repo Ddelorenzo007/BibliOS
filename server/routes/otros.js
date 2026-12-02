@@ -58,6 +58,31 @@ router.post('/documentos', upload.single('archivo'), wrap(async (req, res) => {
 router.get('/documentos', wrap(async (req, res) => {
     res.json(await db.getDocumentos(req.query));
 }));
+router.get('/documentos/:id/archivo', wrap(async (req, res) => {
+    const docId = Number(req.params.id);
+    if (!Number.isInteger(docId) || docId <= 0) {
+        return res.status(400).json({ error: 'ID de documento inválido' });
+    }
+
+    const doc = await db.getDocumentoById(docId);
+    if (!doc || doc.estado === 'inactivo') {
+        return res.status(404).json({ error: 'Documento no encontrado' });
+    }
+
+    const uploadDir = path.resolve(__dirname, '../uploads');
+    const relativeArchivo = String(doc.rutaArchivo || '').replace(/^[/\\]+uploads[/\\]+/i, '');
+    const filePath = path.resolve(uploadDir, relativeArchivo);
+
+    if (!relativeArchivo || !filePath.startsWith(uploadDir + path.sep)) {
+        return res.status(400).json({ error: 'Ruta de archivo inválida' });
+    }
+
+    if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ error: 'El archivo físico no existe en el servidor' });
+    }
+
+    res.sendFile(filePath);
+}));
 router.post('/documentos/:id/baja', wrap(async (req, res) => {
     res.json({ success: await db.darDeBajaDocumento(req.params.id, req.usuario.id) });
 }));
@@ -75,7 +100,11 @@ router.post('/usuarios', requireAdmin, wrap(async (req, res) => {
     res.json(await db.createUsuario({ ...req.body, usuarioCreadorId: req.usuario.id }));
 }));
 router.post('/usuarios/:id/estado', requireAdmin, wrap(async (req, res) => {
-    res.json({ success: await db.toggleEstadoUsuario(req.params.id, req.body.nuevoEstado, req.usuario.id) });
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: 'ID de usuario inválido' });
+    }
+    res.json({ success: await db.toggleEstadoUsuario(userId, req.body.nuevoEstado, req.usuario.id) });
 }));
 
 // ----- Estadísticas y Reportes -----

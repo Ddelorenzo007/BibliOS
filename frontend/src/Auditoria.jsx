@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Menu, Filter, CheckCircle, XCircle, Calendar, User, AlertTriangle } from 'lucide-react';
-import './gestion.css';
+import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
 
 const MODULOS = ['obras', 'ejemplares', 'socios', 'prestamos', 'renovaciones', 'reservas', 'sanciones', 'documentos', 'usuarios'];

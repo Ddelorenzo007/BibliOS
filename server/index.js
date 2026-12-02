@@ -3,6 +3,7 @@ const cors = require('cors');
 require('dotenv').config();
 
 const db = require('./db/queries');
+const { requireAuth } = require('./middleware/auth');
 const authRoutes = require('./routes/auth');
 const obrasRoutes = require('./routes/obras');
 const sociosRoutes = require('./routes/socios');
@@ -23,7 +24,7 @@ app.use('/api', sociosRoutes);
 app.use('/api', prestamosRoutes);
 app.use('/api', otrosRoutes);
 
-app.get('/api/academico/buscar/:dni', async (req, res) => {
+app.get('/api/academico/buscar/:dni', requireAuth, async (req, res) => {
     try {
         const { dni } = req.params;
         const resultado = await db.buscarPersonaEnSistemaAcademico(dni);

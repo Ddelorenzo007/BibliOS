@@ -3,7 +3,7 @@ import {
   Plus, Search, UserCog, CheckCircle, Circle, Ban,
   Menu, User, Shield, Eye, EyeOff
 } from 'lucide-react';
-import './usuarios.css';
+import './Usuarios.css';
 import Sidebar from './Sidebar.jsx';
 import { useAuth } from './hooks/useAuth.js';
 

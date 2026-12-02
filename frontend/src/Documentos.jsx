@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Plus, Search, FileText, File, Menu, Trash2, Upload, Calendar, Tag
 } from 'lucide-react';
-import './gestion.css';
+import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
 import { useAuth } from './hooks/useAuth.js';
 

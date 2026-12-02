@@ -1,7 +1,11 @@
 const jwt = require('jsonwebtoken');
 require('dotenv').config();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'CAMBIAR_ESTO_EN_PRODUCCION';
+const rawSecret = process.env.JWT_SECRET;
+if (process.env.NODE_ENV === 'production' && (!rawSecret || rawSecret === 'CAMBIAR_ESTO_EN_PRODUCCION')) {
+    throw new Error('JWT_SECRET debe configurarse con una clave segura en producción.');
+}
+const JWT_SECRET = rawSecret || 'CAMBIAR_ESTO_EN_PRODUCCION';
 const JWT_EXPIRES_IN = '12h';
 
 function generarToken(usuario) {

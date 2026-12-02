@@ -224,29 +224,31 @@ async function getUsuarios(filters = {}) {
 }
 
 async function toggleEstadoUsuario(id, nuevoEstado, usuarioQueLoHace) {
+    const parsedId = Number(id);
     try {
+        if (!Number.isInteger(parsedId) || parsedId <= 0) throw new Error('ID de usuario inválido');
         if (!['activo', 'inactivo'].includes(nuevoEstado)) throw new Error('Estado inválido');
-        const { rows } = await pool.query('SELECT * FROM usuarios WHERE id = $1', [id]);
+        const { rows } = await pool.query('SELECT * FROM usuarios WHERE id = $1', [parsedId]);
         const usuario = rows[0];
         if (!usuario) throw new Error('Usuario no encontrado');
 
-        if (id === usuarioQueLoHace && nuevoEstado === 'inactivo') {
+        if (parsedId === Number(usuarioQueLoHace) && nuevoEstado === 'inactivo') {
             throw new Error('No podés desactivar tu propia cuenta mientras estás logueado con ella');
         }
         if (usuario.rol === 'administrador' && nuevoEstado === 'inactivo') {
             const otros = await pool.query(
                 "SELECT COUNT(*) as count FROM usuarios WHERE rol = 'administrador' AND estado = 'activo' AND id != $1",
-                [id]
+                [parsedId]
             );
             if (parseInt(otros.rows[0].count) === 0) {
                 throw new Error('No se puede desactivar: es el único administrador activo del sistema');
             }
         }
-        await pool.query('UPDATE usuarios SET estado = $1 WHERE id = $2', [nuevoEstado, id]);
-        await registrarAuditoria(pool, usuarioQueLoHace, nuevoEstado === 'activo' ? 'activar' : 'desactivar', 'usuarios', id, `Usuario "${usuario.usuario}" -> ${nuevoEstado}`);
+        await pool.query('UPDATE usuarios SET estado = $1 WHERE id = $2', [nuevoEstado, parsedId]);
+        await registrarAuditoria(pool, usuarioQueLoHace, nuevoEstado === 'activo' ? 'activar' : 'desactivar', 'usuarios', parsedId, `Usuario "${usuario.usuario}" -> ${nuevoEstado}`);
         return true;
     } catch (error) {
-        await registrarAuditoria(pool, usuarioQueLoHace, 'cambiar_estado', 'usuarios', id, error.message, 'fallo');
+        await registrarAuditoria(pool, usuarioQueLoHace, 'cambiar_estado', 'usuarios', Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null, error.message, 'fallo');
         console.error('Error al cambiar estado de usuario:', error);
         throw error;
     }
@@ -1204,6 +1206,13 @@ async function getDocumentos(filters = {}) {
     return camelizeRows(rows);
 }
 
+async function getDocumentoById(id) {
+    const docId = Number(id);
+    if (!Number.isInteger(docId) || docId <= 0) return null;
+    const { rows } = await pool.query('SELECT * FROM documentos_institucionales WHERE id = $1', [docId]);
+    return camelizeRow(rows[0]) || null;
+}
+
 async function darDeBajaDocumento(id, usuarioId) {
     const result = await pool.query(`UPDATE documentos_institucionales SET estado = 'inactivo' WHERE id = $1`, [id]);
     await registrarAuditoria(pool, usuarioId, 'baja', 'documentos', id, 'Documento dado de baja');
@@ -1385,11 +1394,11 @@ const sql = require('mssql');
 
 // Conexión exclusiva y separada para la base de datos del .bak de la facultad
 const dbConfigAcademica = {
-    user: 'sa',
-    password: 'DeployUser2026$',
-    server: '192.168.7.21',
-    port: 1954,
-    database: 'sysacad',
+    user: process.env.SYSACAD_USER || '',
+    password: process.env.SYSACAD_PASSWORD || '',
+    server: process.env.SYSACAD_HOST || '',
+    port: parseInt(process.env.SYSACAD_PORT || '1433', 10),
+    database: process.env.SYSACAD_DB || '',
     options: {
         encrypt: false,
         trustServerCertificate: true
@@ -1409,6 +1418,9 @@ async function testConexionAcademica() {
 
 async function buscarPersonaEnSistemaAcademico(dni) {
     try {
+        if (!dbConfigAcademica.server || !dbConfigAcademica.user || !dbConfigAcademica.password || !dbConfigAcademica.database) {
+            throw new Error('Configuración de SysAcad (SYSACAD_*) incompleta en variables de entorno');
+        }
         await sql.connect(dbConfigAcademica);
         
         const result = await sql.query`
@@ -1428,17 +1440,18 @@ async function buscarPersonaEnSistemaAcademico(dni) {
         if (result.recordset.length === 0) return null;
 
         const row = result.recordset[0];
+        const nombreCompleto = row.NombreCompleto || '';
 
-        let nombreFinal = row.NombreCompleto;
+        let nombreFinal = nombreCompleto;
         let apellidoFinal = "";
 
-        if (row.NombreCompleto.includes(',')) {
-            const partes = row.NombreCompleto.split(',');
+        if (nombreCompleto.includes(',')) {
+            const partes = nombreCompleto.split(',');
             apellidoFinal = partes[0].trim();
-            nombreFinal = partes[1].trim();
+            nombreFinal = (partes[1] || '').trim();
         } else {
-            const partes = row.NombreCompleto.trim().split(' ');
-            apellidoFinal = partes.pop();
+            const partes = nombreCompleto.trim().split(' ');
+            apellidoFinal = partes.pop() || '';
             nombreFinal = partes.join(' ');
         }
 
@@ -1468,7 +1481,7 @@ module.exports = {
     createPrestamo, getPrestamos, getPrestamoById, devolverLibro, renovarPrestamo, actualizarPrestamosVencidos,
     createReserva, getReservas, cancelarReserva, atenderReserva,
     registrarIngreso, getIngresos,
-    subirDocumento, getDocumentos, darDeBajaDocumento,
+    subirDocumento, getDocumentos, getDocumentoById, darDeBajaDocumento,
     getAuditoria,
     getStats, getPrestamosPorMes, getObrasPorCategoria, getSociosPorMes,
     getObrasMasPrestadas, getSociosConMasPrestamos, getEstadisticasMensuales,

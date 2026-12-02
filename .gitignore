@@ -22,6 +22,10 @@ npm-debug.log*
 .env
 .env.local
 
+# Archivos subidos en servidor
+server/uploads/*
+!server/uploads/.gitkeep
+
 # Editor / SO
 .vscode/
 .idea/

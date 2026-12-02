@@ -4,7 +4,7 @@ import {
   CheckCircle, AlertTriangle, Clock, Eye, Edit, Trash2,
   Book, FileText, Circle, MapPin, Hash, Tag, Users, Zap, Menu, X
 } from 'lucide-react';
-import './obras.css';
+import './Obras.css';
 import Sidebar from './Sidebar.jsx';
 import { buscarLibroPorISBN } from './utils/openLibraryAPI.js';
 import { useData } from './context/DataContext.jsx';
