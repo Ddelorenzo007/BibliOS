@@ -6,6 +6,7 @@ import {
 import './Usuarios.css';
 import Sidebar from './Sidebar.jsx';
 import { useAuth } from './hooks/useAuth.js';
+import { showError } from './utils/dialog.js';
 
 const FORM_VACIO = { usuario: '', password: '', nombre: '', rol: 'bibliotecario' };
 
@@ -56,7 +57,7 @@ export default function Usuarios() {
       setShowForm(false);
     } catch (error) {
       console.error('Error al crear usuario:', error);
-      await window.nativeDialog.error({ message: 'Error al crear el usuario', detail: error.message });
+      await showError({ message: 'Error al crear el usuario', detail: error.message });
     }
   };
 
@@ -67,7 +68,7 @@ export default function Usuarios() {
       await cargarUsuarios();
     } catch (error) {
       console.error('Error al cambiar estado del usuario:', error);
-      await window.nativeDialog.error({ message: 'No se pudo cambiar el estado', detail: error.message });
+      await showError({ message: 'No se pudo cambiar el estado', detail: error.message });
     }
   };
 

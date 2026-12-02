@@ -14,7 +14,7 @@ import Documentos from './Documentos.jsx';
 import Ingresos from './Ingresos.jsx';
 import Auditoria from './Auditoria.jsx';
 import Reportes from './Reportes.jsx';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { HashRouter, Routes, Route } from 'react-router-dom';
 
 import { DataProvider } from './context/DataContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
@@ -23,7 +23,7 @@ import AdminRoute from './components/AdminRoute.jsx';
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <DataProvider>
-      <BrowserRouter>
+      <HashRouter>
         <Routes>
           <Route path="/" element={<App />} />
           <Route path="/login" element={<Login />} />
@@ -37,7 +37,7 @@ createRoot(document.getElementById('root')).render(
           <Route path="/auditoria" element={<AdminRoute><Auditoria /></AdminRoute>} />
           <Route path="/reportes" element={<ProtectedRoute><Reportes /></ProtectedRoute>} />
         </Routes>
-      </BrowserRouter>
+      </HashRouter>
     </DataProvider>
   </StrictMode >,
 );

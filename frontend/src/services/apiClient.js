@@ -65,7 +65,7 @@ async function request(method, path, body) {
         await clearToken();
         localStorage.removeItem('biblios_session');
         if (!window.location.hash.includes('/login') && window.location.pathname !== '/login') {
-            window.location.href = '/login';
+            window.location.hash = '#/login';
         }
         throw new Error('Tu sesión expiró. Iniciá sesión de nuevo.');
     }

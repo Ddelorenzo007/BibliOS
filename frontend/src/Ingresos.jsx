@@ -3,6 +3,7 @@ import { LogIn, User, Calendar, Menu, Users } from 'lucide-react';
 import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
 import { useData } from './context/DataContext.jsx';
+import { showWarning, showError } from './utils/dialog.js';
 
 export default function Ingresos() {
   const { socios: sociosRaw } = useData();
@@ -52,7 +53,7 @@ export default function Ingresos() {
   const handleRegistrarIngreso = async (e) => {
     e.preventDefault();
     if (!selectedSocio) {
-      await window.nativeDialog.warning({ message: 'Elegí un socio', detail: 'Buscá y seleccioná a la persona que está ingresando.' });
+      await showWarning({ message: 'Elegí un socio', detail: 'Buscá y seleccioná a la persona que está ingresando.' });
       return;
     }
     try {
@@ -62,7 +63,7 @@ export default function Ingresos() {
       setSelectedSocio(null);
     } catch (error) {
       console.error('Error al registrar ingreso:', error);
-      await window.nativeDialog.error({ message: 'No se pudo registrar el ingreso', detail: error.message });
+      await showError({ message: 'No se pudo registrar el ingreso', detail: error.message });
     }
   };
 

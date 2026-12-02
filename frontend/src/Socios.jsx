@@ -9,6 +9,7 @@ import './socios.css';
 import Sidebar from './Sidebar.jsx';
 import { useData } from './context/DataContext.jsx';
 import { buscarPersonaPorDNI } from './utils/academicoService.js';
+import { showAlert, showWarning, showError } from './utils/dialog.js';
 
 const TIPOS_SOCIO = [
   { value: 'alumno', label: 'Alumno' },
@@ -101,7 +102,7 @@ export default function Socios() {
 
   const handleBuscarPorDNI = async () => {
     if (!formData.dni.trim()) {
-      await window.nativeDialog.warning({ message: 'DNI requerido', detail: 'Ingresá el DNI para buscar en el sistema académico.' });
+      await showWarning({ message: 'DNI requerido', detail: 'Ingresá el DNI para buscar en el sistema académico.' });
       return;
     }
     setIsBuscandoDNI(true);
@@ -115,13 +116,13 @@ export default function Socios() {
           tipoSocio: persona.tipoSocio || prev.tipoSocio,
           legajo: persona.legajo || prev.legajo
         }));
-        await window.nativeDialog.message({ message: 'Persona encontrada', detail: 'Se completaron los datos desde el sistema académico.' });
+        await showAlert({ message: 'Persona encontrada', detail: 'Se completaron los datos desde el sistema académico.' });
       } else {
-        await window.nativeDialog.warning({ message: 'No encontrado', detail: 'No se encontró a esa persona en el sistema académico.' });
+        await showWarning({ message: 'No encontrado', detail: 'No se encontró a esa persona en el sistema académico.' });
       }
     } catch (error) {
       console.error('Error al buscar por DNI:', error);
-      await window.nativeDialog.error({ message: 'Error al consultar el sistema académico', detail: error.message });
+      await showError({ message: 'Error al consultar el sistema académico', detail: error.message });
     } finally {
       setIsBuscandoDNI(false);
     }
@@ -148,7 +149,7 @@ export default function Socios() {
       setShowForm(false);
     } catch (error) {
       console.error('Error al crear socio:', error);
-      await window.nativeDialog.error({ message: 'Error al crear socio', detail: error.message });
+      await showError({ message: 'Error al crear socio', detail: error.message });
     }
   };
 
@@ -160,7 +161,7 @@ export default function Socios() {
       refreshSocios();
     } catch (error) {
       console.error('Error al reactivar socio:', error);
-      await window.nativeDialog.error({ message: 'No se pudo reactivar al socio', detail: error.message });
+      await showError({ message: 'No se pudo reactivar al socio', detail: error.message });
     }
   };
 
@@ -171,7 +172,7 @@ export default function Socios() {
         refreshSocios();
       } catch (error) {
         console.error('Error al dar de baja socio:', error);
-        await window.nativeDialog.error({ message: 'No se pudo dar de baja al socio', detail: error.message });
+        await showError({ message: 'No se pudo dar de baja al socio', detail: error.message });
       }
       setSocioToDelete(null);
     }
@@ -216,7 +217,7 @@ export default function Socios() {
       setEditFormData({});
     } catch (error) {
       console.error('Error al actualizar socio:', error);
-      await window.nativeDialog.error({ message: 'Error al actualizar socio', detail: error.message });
+      await showError({ message: 'Error al actualizar socio', detail: error.message });
     }
   };
 
@@ -242,7 +243,7 @@ export default function Socios() {
       }
     } catch (error) {
       console.error('Error al finalizar sanción:', error);
-      await window.nativeDialog.error({ message: 'No se pudo finalizar la sanción', detail: error.message });
+      await showError({ message: 'No se pudo finalizar la sanción', detail: error.message });
     }
   };
 
@@ -266,7 +267,7 @@ export default function Socios() {
       setSocioASancionar(null);
     } catch (error) {
       console.error('Error al aplicar sanción:', error);
-      await window.nativeDialog.error({ message: 'No se pudo aplicar la sanción', detail: error.message });
+      await showError({ message: 'No se pudo aplicar la sanción', detail: error.message });
     }
   };
 

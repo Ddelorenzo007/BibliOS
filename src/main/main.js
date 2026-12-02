@@ -55,17 +55,6 @@ ipcMain.handle('auth:removeToken', async () => {
     }
 });
 
-// NOTA: Se mantiene la llamada a la API REST centralizada para búsquedas académicas
-ipcMain.handle('buscarEnSistemaAcademico', async (event, dni) => {
-    try {
-        // En producción el cliente consume la API en Node.js (Docker/Ubuntu)
-        return await window.electronAPI.buscarEnSistemaAcademico(dni);
-    } catch (error) {
-        console.error('Error en IPC buscarEnSistemaAcademico:', error);
-        throw error;
-    }
-});
-
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -79,7 +68,7 @@ function createWindow() {
       enableRemoteModule: false,
       preload: path.join(__dirname, 'preload.js')
     },
-    icon: path.join(__dirname, '../renderer/assets/BibliOS_Logo.png'),
+    icon: path.join(__dirname, '../../frontend/src/assets/BibliOS_Logo.png'),
     title: 'BibliOS - Sistema de Gestión Bibliotecaria',
     show: false,
     autoHideMenuBar: true
@@ -89,7 +78,7 @@ function createWindow() {
     mainWindow.loadURL('http://localhost:5173');
     mainWindow.webContents.openDevTools();
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../renderer/dist/index.html'));
+    mainWindow.loadFile(path.join(__dirname, '../../frontend/dist/index.html'));
   }
 
   mainWindow.once('ready-to-show', () => {
@@ -103,7 +92,7 @@ function createWindow() {
       if (process.env.NODE_ENV === 'development') {
         mainWindow.loadURL('http://localhost:5173');
       } else {
-        mainWindow.loadFile(path.join(__dirname, '../renderer/dist/index.html'));
+        mainWindow.loadFile(path.join(__dirname, '../../frontend/dist/index.html'));
       }
     }, 2000);
   });

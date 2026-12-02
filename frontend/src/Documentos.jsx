@@ -5,6 +5,7 @@ import {
 import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
 import { useAuth } from './hooks/useAuth.js';
+import { showWarning, showError } from './utils/dialog.js';
 
 const CATEGORIAS = ['Reglamento', 'Acta', 'Manual', 'Formulario', 'Otro'];
 const FORM_VACIO = { nombre: '', categoria: 'Reglamento', descripcion: '', rutaArchivo: '', tipo: '' };
@@ -64,7 +65,7 @@ export default function Documentos() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!archivo) {
-      await window.nativeDialog.warning({ message: 'Falta el archivo', detail: 'Elegí un archivo PDF, DOC o DOCX antes de guardar.' });
+      await showWarning({ message: 'Falta el archivo', detail: 'Elegí un archivo PDF, DOC o DOCX antes de guardar.' });
       return;
     }
     try {
@@ -84,7 +85,7 @@ export default function Documentos() {
       setShowForm(false);
     } catch (error) {
       console.error('Error al subir documento:', error);
-      await window.nativeDialog.error({ message: 'Error al subir el documento', detail: error.message });
+      await showError({ message: 'Error al subir el documento', detail: error.message });
     }
   };
 
@@ -94,7 +95,7 @@ export default function Documentos() {
       await cargarDocumentos();
     } catch (error) {
       console.error('Error al dar de baja documento:', error);
-      await window.nativeDialog.error({ message: 'No se pudo dar de baja el documento', detail: error.message });
+      await showError({ message: 'No se pudo dar de baja el documento', detail: error.message });
     }
   };
 

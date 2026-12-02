@@ -7,6 +7,7 @@ import {
 import './prestamos.css';
 import Sidebar from './Sidebar.jsx';
 import { useData } from './context/DataContext.jsx';
+import { showAlert, showWarning, showError } from './utils/dialog.js';
 
 export default function Prestamos() {
   const { prestamos: prestamosRaw, obras: obrasRaw, socios: sociosRaw, reservas: reservasRaw, refreshPrestamos, refreshReservas } = useData();
@@ -134,12 +135,12 @@ export default function Prestamos() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!selectedEjemplar || !selectedSocioForm) {
-      await window.nativeDialog.warning({ message: 'Faltan datos', detail: 'Elegí un ejemplar y un socio de la lista de resultados.' });
+      await showWarning({ message: 'Faltan datos', detail: 'Elegí un ejemplar y un socio de la lista de resultados.' });
       return;
     }
     
     if (esEjemplarDeSala && !observaciones.trim()) {
-      await window.nativeDialog.warning({
+      await showWarning({
         message: 'Este ejemplar es de Sala',
         detail: 'Los ejemplares de Sala no se prestan salvo excepción justificada. Indicá el motivo en Observaciones para continuar.'
       });
@@ -156,7 +157,7 @@ export default function Prestamos() {
       setShowForm(false);
     } catch (error) {
       console.error('Error al crear préstamo:', error);
-      await window.nativeDialog.error({ message: 'Error al crear préstamo', detail: error.message });
+      await showError({ message: 'Error al crear préstamo', detail: error.message });
     }
   };
 
@@ -166,16 +167,16 @@ export default function Prestamos() {
       refreshPrestamos();
       refreshReservas();
       if (resultado?.reservaAtendida) {
-        await window.nativeDialog.message({
+        await showAlert({
           message: 'Devolución registrada',
           detail: 'Este ejemplar tenía una reserva pendiente: quedó apartado (estado "Reservado") para ese socio, en vez de disponible para todos.'
         });
       } else if (resultado?.conMora) {
-        await window.nativeDialog.warning({ message: 'Devolución con mora', detail: 'Este préstamo se devolvió fuera de término. Evaluá si corresponde aplicar una sanción desde el módulo de Socios.' });
+        await showWarning({ message: 'Devolución con mora', detail: 'Este préstamo se devolvió fuera de término. Evaluá si corresponde aplicar una sanción desde el módulo de Socios.' });
       }
     } catch (error) {
       console.error('Error al devolver libro:', error);
-      await window.nativeDialog.error({ message: 'Error al devolver el ejemplar', detail: error.message });
+      await showError({ message: 'Error al devolver el ejemplar', detail: error.message });
     }
   };
 
@@ -185,7 +186,7 @@ export default function Prestamos() {
       refreshPrestamos();
     } catch (error) {
       console.error('Error al renovar préstamo:', error);
-      await window.nativeDialog.error({ message: 'No se pudo renovar el préstamo', detail: error.message });
+      await showError({ message: 'No se pudo renovar el préstamo', detail: error.message });
     }
   };
 
@@ -213,7 +214,7 @@ export default function Prestamos() {
   const handleSubmitReserva = async (e) => {
     e.preventDefault();
     if (!selectedObraReserva || !selectedSocioReserva) {
-      await window.nativeDialog.warning({ message: 'Faltan datos', detail: 'Elegí una obra y un socio de la lista de resultados.' });
+      await showWarning({ message: 'Faltan datos', detail: 'Elegí una obra y un socio de la lista de resultados.' });
       return;
     }
     try {
@@ -222,7 +223,7 @@ export default function Prestamos() {
       setShowReservaForm(false);
     } catch (error) {
       console.error('Error al crear reserva:', error);
-      await window.nativeDialog.error({ message: 'No se pudo crear la reserva', detail: error.message });
+      await showError({ message: 'No se pudo crear la reserva', detail: error.message });
     }
   };
 
@@ -232,7 +233,7 @@ export default function Prestamos() {
       refreshReservas();
     } catch (error) {
       console.error('Error al cancelar reserva:', error);
-      await window.nativeDialog.error({ message: 'No se pudo cancelar la reserva', detail: error.message });
+      await showError({ message: 'No se pudo cancelar la reserva', detail: error.message });
     }
   };
 
@@ -243,7 +244,7 @@ export default function Prestamos() {
       refreshReservas();
     } catch (error) {
       console.error('Error al entregar la reserva:', error);
-      await window.nativeDialog.error({ message: 'No se pudo entregar el ejemplar reservado', detail: error.message });
+      await showError({ message: 'No se pudo entregar el ejemplar reservado', detail: error.message });
     }
   };
 

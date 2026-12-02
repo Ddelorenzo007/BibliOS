@@ -8,6 +8,7 @@ import './Obras.css';
 import Sidebar from './Sidebar.jsx';
 import { buscarLibroPorISBN } from './utils/openLibraryAPI.js';
 import { useData } from './context/DataContext.jsx';
+import { showAlert, showWarning, showError } from './utils/dialog.js';
 
 const ROLES_PERSONA = [
   { value: 'autor', label: 'Autor' },
@@ -98,7 +99,7 @@ export default function Obras() {
 
   const handleAutoSearch = async () => {
     if (!formData.isbn.trim()) {
-      await window.nativeDialog.warning({ message: 'ISBN requerido', detail: 'Ingresá el ISBN para buscar automáticamente.' });
+      await showWarning({ message: 'ISBN requerido', detail: 'Ingresá el ISBN para buscar automáticamente.' });
       return;
     }
     setIsSearching(true);
@@ -125,13 +126,13 @@ export default function Obras() {
             }));
           }
         }
-        await window.nativeDialog.message({ message: '¡Obra encontrada!', detail: 'Revisá los datos completados automáticamente antes de guardar.' });
+        await showAlert({ message: '¡Obra encontrada!', detail: 'Revisá los datos completados automáticamente antes de guardar.' });
       } else {
-        await window.nativeDialog.warning({ message: 'Obra no encontrada', detail: 'No se encontró información para ese ISBN. Completá los datos a mano.' });
+        await showWarning({ message: 'Obra no encontrada', detail: 'No se encontró información para ese ISBN. Completá los datos a mano.' });
       }
     } catch (error) {
       console.error('Error al buscar obra:', error);
-      await window.nativeDialog.error({ message: 'Error al buscar la obra', detail: error.message });
+      await showError({ message: 'Error al buscar la obra', detail: error.message });
     } finally {
       setIsSearching(false);
     }
@@ -143,7 +144,7 @@ export default function Obras() {
       if (!window.electronAPI) return;
       const personasValidas = personas.filter(p => p.nombre.trim());
       if (personasValidas.length === 0) {
-        await window.nativeDialog.warning({ message: 'Falta el autor', detail: 'Ingresá al menos un autor o responsable.' });
+        await showWarning({ message: 'Falta el autor', detail: 'Ingresá al menos un autor o responsable.' });
         return;
       }
 
@@ -169,7 +170,7 @@ export default function Obras() {
       setShowForm(false);
     } catch (error) {
       console.error('Error al crear obra:', error);
-      await window.nativeDialog.error({ message: 'Error al crear la obra', detail: error.message });
+      await showError({ message: 'Error al crear la obra', detail: error.message });
     }
   };
 
@@ -185,7 +186,7 @@ export default function Obras() {
         refreshObras();
       } catch (error) {
         console.error('Error al dar de baja obra:', error);
-        await window.nativeDialog.error({ message: 'No se pudo dar de baja la obra', detail: error.message });
+        await showError({ message: 'No se pudo dar de baja la obra', detail: error.message });
       }
       setObraToDelete(null);
     }
@@ -235,7 +236,7 @@ export default function Obras() {
       setEditFormData({});
     } catch (error) {
       console.error('Error al actualizar obra:', error);
-      await window.nativeDialog.error({ message: 'Error al actualizar la obra', detail: error.message });
+      await showError({ message: 'Error al actualizar la obra', detail: error.message });
     }
   };
 
@@ -249,7 +250,7 @@ export default function Obras() {
       setShowDetails(true);
     } catch (error) {
       console.error('Error al obtener detalle de la obra:', error);
-      await window.nativeDialog.error({ message: 'No se pudo cargar el detalle', detail: error.message });
+      await showError({ message: 'No se pudo cargar el detalle', detail: error.message });
     }
   };
 
@@ -278,7 +279,7 @@ export default function Obras() {
       await recargarDetalle();
     } catch (error) {
       console.error('Error al agregar ejemplar:', error);
-      await window.nativeDialog.error({ message: 'No se pudo agregar el ejemplar', detail: error.message });
+      await showError({ message: 'No se pudo agregar el ejemplar', detail: error.message });
     }
   };
 
@@ -288,7 +289,7 @@ export default function Obras() {
       await recargarDetalle();
     } catch (error) {
       console.error('Error al actualizar ejemplar:', error);
-      await window.nativeDialog.error({ message: 'No se pudo actualizar el ejemplar', detail: error.message });
+      await showError({ message: 'No se pudo actualizar el ejemplar', detail: error.message });
     }
   };
 
@@ -298,7 +299,7 @@ export default function Obras() {
       await recargarDetalle();
     } catch (error) {
       console.error('Error al reclasificar ejemplar:', error);
-      await window.nativeDialog.error({ message: 'No se pudo reclasificar el ejemplar', detail: error.message });
+      await showError({ message: 'No se pudo reclasificar el ejemplar', detail: error.message });
     }
   };
 
@@ -315,7 +316,7 @@ export default function Obras() {
       await recargarDetalle();
     } catch (error) {
       console.error('Error al crear tomo:', error);
-      await window.nativeDialog.error({ message: 'No se pudo crear el tomo', detail: error.message });
+      await showError({ message: 'No se pudo crear el tomo', detail: error.message });
     }
   };
 
