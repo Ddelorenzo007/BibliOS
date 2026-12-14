@@ -579,7 +579,10 @@ async function createEjemplar(ejemplarData) {
 
 async function getEjemplares(filters = {}) {
     let query = `
-        SELECT ej.*, ej.tipoUbicacion AS "tipoUbicacion", t.numero as "tomoNumero", o.isbn, o.id as "obraId", o.titulo as "obraTitulo"
+        SELECT ej.*, ej.tipoUbicacion AS "tipoUbicacion", t.numero as "tomoNumero", o.isbn, o.id as "obraId", o.titulo as "obraTitulo",
+               (SELECT string_agg(TRIM(p.nombre || ' ' || COALESCE(p.apellido, '')), ', ')
+                FROM obra_personas op JOIN personas p ON op.personaId = p.id
+                WHERE op.obraId = o.id) as "autoresTexto"
         FROM ejemplares ej
         JOIN tomos t ON ej.tomoId = t.id
         JOIN obras o ON t.obraId = o.id
@@ -592,12 +595,19 @@ async function getEjemplares(filters = {}) {
     if (filters.search) {
         params.push(`%${filters.search}%`);
         const i = params.length;
-        query += ` AND (ej.numeroInventario ILIKE $${i} OR ej.numeroControl ILIKE $${i} OR o.titulo ILIKE $${i})`;
+        query += ` AND (
+            ej.numeroInventario ILIKE $${i} OR ej.numeroControl ILIKE $${i} OR o.titulo ILIKE $${i} OR
+            o.id IN (
+                SELECT op.obraId FROM obra_personas op JOIN personas p ON op.personaId = p.id
+                WHERE p.nombre ILIKE $${i} OR p.apellido ILIKE $${i}
+            )
+        )`;
     }
     query += ' ORDER BY o.titulo ASC, t.numero ASC';
     const { rows } = await pool.query(query, params);
     return camelizeRows(rows);
 }
+
 
 async function getEjemplarById(id) {
     const { rows } = await pool.query(`
@@ -958,8 +968,11 @@ async function createPrestamo(prestamoData) {
 async function getPrestamos(filters = {}) {
     let query = `
         SELECT p.*,
-               o.titulo as "obraTitulo", ej.numeroInventario as "numeroInventario", ej.numeroControl as "numeroControl",
-               s.nombre as "socioNombre", s.apellido as "socioApellido", s.dni as "socioDni"
+               o.titulo as "obraTitulo", ej.numeroInventario as "numeroInventario", ej.numeroControl as "numeroControl", ej.tipoUbicacion as "tipoUbicacion",
+               (SELECT string_agg(TRIM(per.nombre || ' ' || COALESCE(per.apellido, '')), ', ')
+                FROM obra_personas op JOIN personas per ON op.personaId = per.id
+                WHERE op.obraId = o.id) as "autoresTexto",
+               s.nombre as "socioNombre", s.apellido as "socioApellido", s.dni as "socioDni", s.estado as "socioEstado"
         FROM prestamos p
         LEFT JOIN ejemplares ej ON p.ejemplarId = ej.id
         LEFT JOIN tomos t ON ej.tomoId = t.id
@@ -978,6 +991,7 @@ async function getPrestamos(filters = {}) {
     const { rows } = await pool.query(query, params);
     return camelizeRows(rows);
 }
+
 
 async function getPrestamoById(id) {
     const { rows } = await pool.query(`

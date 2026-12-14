@@ -149,6 +149,45 @@ window.electronAPI = {
     subirDocumento: (docData) => post('/documentos', docData),
     getDocumentos: (filters = {}) => get(`/documentos${toQueryString(filters)}`),
     darDeBajaDocumento: (id) => post(`/documentos/${id}/baja`),
+        // ===== DOCUMENTACIÓN INSTITUCIONAL =====
+    subirDocumento: (docData) => post('/documentos', docData),
+    getDocumentos: (filters = {}) => get(`/documentos${toQueryString(filters)}`),
+    darDeBajaDocumento: (id) => post(`/documentos/${id}/baja`),
+    descargarDocumento: async (doc) => {
+        const token = await getToken();
+        const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
+        const res = await fetch(`${baseUrl}/documentos/${doc.id}/archivo`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+
+        if (res.status === 401) {
+            await clearToken();
+            localStorage.removeItem('biblios_session');
+            if (!window.location.hash.includes('/login') && window.location.pathname !== '/login') {
+                window.location.hash = '#/login';
+            }
+            throw new Error('Tu sesión expiró. Iniciá sesión de nuevo.');
+        }
+
+        if (!res.ok) {
+            let errData = null;
+            try { errData = await res.json(); } catch (_) {}
+            throw new Error((errData && (errData.error || errData.message)) || `Error ${res.status}`);
+        }
+
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const ext = doc.tipo ? `.${doc.tipo.toLowerCase()}` : '';
+        const nombreLimpio = (doc.nombre || `documento_${doc.id}`).replace(/[/\\?%*:|"<>]/g, '_');
+        a.href = url;
+        a.download = nombreLimpio.toLowerCase().endsWith(ext) ? nombreLimpio : `${nombreLimpio}${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+    },
+
 
     // ===== AUDITORÍA =====
     getAuditoria: (filters = {}) => get(`/auditoria${toQueryString(filters)}`),

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Plus, Search, FileText, File, Menu, Trash2, Upload, Calendar, Tag
+  Plus, Search, FileText, File, Menu, Trash2, Upload, Calendar, Tag, Download
 } from 'lucide-react';
 import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
@@ -9,6 +9,7 @@ import { showWarning, showError } from './utils/dialog.js';
 
 const CATEGORIAS = ['Reglamento', 'Acta', 'Manual', 'Formulario', 'Otro'];
 const FORM_VACIO = { nombre: '', categoria: 'Reglamento', descripcion: '', rutaArchivo: '', tipo: '' };
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
 export default function Documentos() {
   const { currentUser } = useAuth();
@@ -19,9 +20,8 @@ export default function Documentos() {
   const [searchTerm, setSearchTerm] = useState('');
   const [formData, setFormData] = useState(FORM_VACIO);
 
-  // ¡Acá van los hooks! Adentro de la función Documentos()
-  const [archivo, setArchivo] = useState(null); 
-  const fileInputRef = useRef(null);      
+  const [archivo, setArchivo] = useState(null);
+  const fileInputRef = useRef(null);
 
   const cargarDocumentos = async () => {
     if (!window.electronAPI) return;
@@ -44,16 +44,15 @@ export default function Documentos() {
   };
 
   const handleElegirArchivo = () => {
-    // Simulamos un clic en el input de archivo oculto
     fileInputRef.current.click();
   };
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    
+
     const extension = file.name.split('.').pop().toLowerCase();
-    
+
     setArchivo(file);
     setFormData(prev => ({
       ...prev,
@@ -69,25 +68,34 @@ export default function Documentos() {
       return;
     }
     try {
-      // Empaquetamos como FormData
       const data = new FormData();
       data.append('nombre', formData.nombre);
       data.append('categoria', formData.categoria);
       if (formData.descripcion) data.append('descripcion', formData.descripcion);
       data.append('tipo', formData.tipo);
-      data.append('archivo', archivo); 
-      
+      data.append('archivo', archivo);
+
       await window.electronAPI.subirDocumento(data);
-      
+
       await cargarDocumentos();
       setFormData(FORM_VACIO);
-      setArchivo(null); 
+      setArchivo(null);
       setShowForm(false);
     } catch (error) {
       console.error('Error al subir documento:', error);
       await showError({ message: 'Error al subir el documento', detail: error.message });
     }
   };
+
+  const handleDescargar = async (doc) => {
+    try {
+      await window.electronAPI.descargarDocumento(doc);
+    } catch (error) {
+      console.error('Error al descargar documento:', error);
+      await showError({ message: 'No se pudo descargar el documento', detail: error.message });
+    }
+  };
+
 
   const handleDarDeBaja = async (id) => {
     try {
@@ -129,12 +137,12 @@ export default function Documentos() {
             <form onSubmit={handleSubmit} className="prestamo-form">
               <div className="form-row">
                 <div className="form-group">
-                  <input 
-                    type="file" 
-                    ref={fileInputRef} 
-                    style={{ display: 'none' }} 
-                    accept=".pdf,.doc,.docx" 
-                    onChange={handleFileChange} 
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    style={{ display: 'none' }}
+                    accept=".pdf,.doc,.docx"
+                    onChange={handleFileChange}
                   />
                   <button type="button" className="submit-button" onClick={handleElegirArchivo} style={{ width: '100%', justifyContent: 'center' }}>
                     <Upload size={16} />{archivo ? 'Cambiar archivo' : 'Elegir archivo (PDF/DOC/DOCX)'}
@@ -181,9 +189,28 @@ export default function Documentos() {
                         <div className="book-info"><FileText size={14} /><div><strong>{doc.nombre}</strong>{doc.descripcion && <div style={{ fontSize: '0.78rem', opacity: 0.7 }}>{doc.descripcion}</div>}</div></div>
                       </td>
                       <td><span className="status-badge" style={{ backgroundColor: '#134074' }}><Tag size={12} />{doc.categoria}</span></td>
-                      <td><File size={14} /> {doc.tipo.toUpperCase()}</td>
+                      <td><File size={14} /> {(doc.tipo || 'PDF').toUpperCase()}</td>
                       <td><div className="date-info"><Calendar size={14} /><span>{formatFecha(doc.fechaSubida)}</span></div></td>
-                      <td><div className="actions"><button className="action-btn delete" onClick={() => handleDarDeBaja(doc.id)} title="Dar de baja"><Trash2 size={14} /></button></div></td>
+                      <td>
+                        <div className="actions">
+                          <button
+                            className="action-btn view"
+                            onClick={() => handleDescargar(doc)}
+                            title="Descargar documento"
+                            aria-label={`Descargar ${doc.nombre}`}
+                          >
+                            <Download size={14} />
+                          </button>
+                          <button
+                            className="action-btn delete"
+                            onClick={() => handleDarDeBaja(doc.id)}
+                            title="Dar de baja"
+                            aria-label={`Dar de baja ${doc.nombre}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
