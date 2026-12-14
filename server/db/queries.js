@@ -132,6 +132,17 @@ async function registrarAuditoria(executor, usuarioId, accion, modulo, entidadId
     }
 }
 
+function parseDateFilterBound(value, endOfDay = false) {
+    if (!value) return null;
+    const str = String(value).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+        const d = new Date(`${str}T${endOfDay ? '23:59:59.999' : '00:00:00'}`);
+        return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    const d = new Date(str);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 async function getAuditoria(filters = {}) {
     let query = `
         SELECT a.*, u.usuario as "usuarioNombre"
@@ -142,8 +153,10 @@ async function getAuditoria(filters = {}) {
     const params = [];
     if (filters.modulo) { params.push(filters.modulo); query += ` AND a.modulo = $${params.length}`; }
     if (filters.usuarioId) { params.push(filters.usuarioId); query += ` AND a.usuarioId = $${params.length}`; }
-    if (filters.fechaDesde) { params.push(filters.fechaDesde); query += ` AND a.fecha >= $${params.length}`; }
-    if (filters.fechaHasta) { params.push(filters.fechaHasta); query += ` AND a.fecha <= $${params.length}`; }
+    const fechaDesde = parseDateFilterBound(filters.fechaDesde, false);
+    const fechaHasta = parseDateFilterBound(filters.fechaHasta, true);
+    if (fechaDesde) { params.push(fechaDesde); query += ` AND a.fecha >= $${params.length}`; }
+    if (fechaHasta) { params.push(fechaHasta); query += ` AND a.fecha <= $${params.length}`; }
     query += ' ORDER BY a.fecha DESC, a.id DESC';
     if (filters.limit) { params.push(filters.limit); query += ` LIMIT $${params.length}`; }
     const { rows } = await pool.query(query, params);
@@ -957,8 +970,10 @@ async function getPrestamos(filters = {}) {
     const params = [];
     if (filters.estado) { params.push(filters.estado); query += ` AND p.estado = $${params.length}`; }
     if (filters.socioId) { params.push(filters.socioId); query += ` AND p.socioId = $${params.length}`; }
-    if (filters.fechaDesde) { params.push(filters.fechaDesde); query += ` AND p.fechaPrestamo >= $${params.length}`; }
-    if (filters.fechaHasta) { params.push(filters.fechaHasta); query += ` AND p.fechaPrestamo <= $${params.length}`; }
+    const fechaDesde = parseDateFilterBound(filters.fechaDesde, false);
+    const fechaHasta = parseDateFilterBound(filters.fechaHasta, true);
+    if (fechaDesde) { params.push(fechaDesde); query += ` AND p.fechaPrestamo >= $${params.length}`; }
+    if (fechaHasta) { params.push(fechaHasta); query += ` AND p.fechaPrestamo <= $${params.length}`; }
     query += ' ORDER BY p.fechaPrestamo DESC, p.id DESC';
     const { rows } = await pool.query(query, params);
     return camelizeRows(rows);
@@ -1222,8 +1237,10 @@ async function getIngresos(filters = {}) {
     `;
     const params = [];
     if (filters.socioId) { params.push(filters.socioId); query += ` AND i.socioId = $${params.length}`; }
-    if (filters.fechaDesde) { params.push(filters.fechaDesde); query += ` AND i.fechaHora >= $${params.length}`; }
-    if (filters.fechaHasta) { params.push(filters.fechaHasta); query += ` AND i.fechaHora <= $${params.length}`; }
+    const fechaDesde = parseDateFilterBound(filters.fechaDesde, false);
+    const fechaHasta = parseDateFilterBound(filters.fechaHasta, true);
+    if (fechaDesde) { params.push(fechaDesde); query += ` AND i.fechaHora >= $${params.length}`; }
+    if (fechaHasta) { params.push(fechaHasta); query += ` AND i.fechaHora <= $${params.length}`; }
     query += ' ORDER BY i.fechaHora DESC, i.id DESC';
     const { rows } = await pool.query(query, params);
     return camelizeRows(rows);

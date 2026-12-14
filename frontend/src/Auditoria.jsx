@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Menu, Filter, CheckCircle, XCircle, Calendar, User, AlertTriangle } from 'lucide-react';
+import { ShieldCheck, Menu, Filter, CheckCircle, XCircle, Calendar, User, AlertTriangle, X } from 'lucide-react';
 import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
+import { isWithinDateRange, toLocalRangeISO } from './utils/dateFilter.js';
 
 const MODULOS = ['obras', 'ejemplares', 'socios', 'prestamos', 'renovaciones', 'reservas', 'sanciones', 'documentos', 'usuarios'];
 
@@ -11,12 +12,14 @@ export default function Auditoria() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [filterModulo, setFilterModulo] = useState('todos');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
 
   const cargar = async () => {
     if (!window.electronAPI) return;
     try {
       setLoading(true);
-      const filters = { limit: 200 };
+      const filters = { limit: 200, ...toLocalRangeISO(fechaDesde, fechaHasta) };
       if (filterModulo !== 'todos') filters.modulo = filterModulo;
       const data = await window.electronAPI.getAuditoria(filters);
       setRegistros(data || []);
@@ -27,13 +30,17 @@ export default function Auditoria() {
     }
   };
 
-  useEffect(() => { cargar(); }, [filterModulo]);
+  useEffect(() => { cargar(); }, [filterModulo, fechaDesde, fechaHasta]);
 
   const formatFechaHora = (fecha) => fecha ? new Date(fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 
+  const filteredRegistros = registros.filter(r =>
+    isWithinDateRange(r.fecha ?? r.fechaHora ?? r.createdAt, fechaDesde, fechaHasta)
+  );
+
   const stats = {
-    total: registros.length,
-    fallos: registros.filter(r => r.resultado === 'fallo').length
+    total: filteredRegistros.length,
+    fallos: filteredRegistros.filter(r => r.resultado === 'fallo').length
   };
 
   return (
@@ -63,6 +70,37 @@ export default function Auditoria() {
         </div>
 
         <div className="filters-section">
+          <div className="date-filters">
+            <div className="date-filter-box">
+              <label htmlFor="auditoria-fecha-desde">Desde</label>
+              <input
+                id="auditoria-fecha-desde"
+                type="date"
+                value={fechaDesde}
+                onChange={(e) => setFechaDesde(e.target.value)}
+                aria-label="Filtrar auditoría desde fecha"
+              />
+            </div>
+            <div className="date-filter-box">
+              <label htmlFor="auditoria-fecha-hasta">Hasta</label>
+              <input
+                id="auditoria-fecha-hasta"
+                type="date"
+                value={fechaHasta}
+                onChange={(e) => setFechaHasta(e.target.value)}
+                aria-label="Filtrar auditoría hasta fecha"
+              />
+            </div>
+            {(fechaDesde || fechaHasta) && (
+              <button
+                type="button"
+                className="clear-dates-btn"
+                onClick={() => { setFechaDesde(''); setFechaHasta(''); }}
+              >
+                <X size={14} /> Limpiar fechas
+              </button>
+            )}
+          </div>
           <div className="filter-box custom-dropdown">
             <Filter size={18} />
             <div className="dropdown-trigger" onClick={() => setShowFilterDropdown(!showFilterDropdown)}>
@@ -82,13 +120,13 @@ export default function Auditoria() {
         </div>
 
         <div className="table-section">
-          <div className="table-header"><h3>Registro de Auditoría</h3><span className="count">{registros.length} movimientos</span></div>
+          <div className="table-header"><h3>Registro de Auditoría</h3><span className="count">{filteredRegistros.length} movimientos</span></div>
           <div className="table-container">
             {loading ? <p style={{ padding: '1.5rem', opacity: 0.7 }}>Cargando...</p> : (
               <table className="gestion-table">
                 <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Módulo</th><th>Detalle</th><th>Resultado</th></tr></thead>
                 <tbody>
-                  {registros.map(r => (
+                  {filteredRegistros.map(r => (
                     <tr key={r.id}>
                       <td><div className="date-info"><Calendar size={14} /><span>{formatFechaHora(r.fecha)}</span></div></td>
                       <td><div className="user-info"><User size={14} /><span>{r.usuarioNombre || '—'}</span></div></td>

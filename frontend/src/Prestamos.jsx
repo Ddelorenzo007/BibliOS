@@ -8,6 +8,7 @@ import './prestamos.css';
 import Sidebar from './Sidebar.jsx';
 import { useData } from './context/DataContext.jsx';
 import { showAlert, showWarning, showError } from './utils/dialog.js';
+import { isWithinDateRange } from './utils/dateFilter.js';
 
 export default function Prestamos() {
   const { prestamos: prestamosRaw, obras: obrasRaw, socios: sociosRaw, reservas: reservasRaw, refreshPrestamos, refreshReservas } = useData();
@@ -19,6 +20,8 @@ export default function Prestamos() {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('todos');
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
   const [selectedPrestamo, setSelectedPrestamo] = useState(null);
   const [showDetails, setShowDetails] = useState(false);
 
@@ -253,7 +256,8 @@ export default function Prestamos() {
       (prestamo.obraTitulo || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (`${prestamo.socioNombre || ''} ${prestamo.socioApellido || ''}`).toLowerCase().includes(searchTerm.toLowerCase());
     const matchesFilter = filterStatus === 'todos' || prestamo.estado === filterStatus;
-    return matchesSearch && matchesFilter;
+    const matchesDate = isWithinDateRange(prestamo.fechaPrestamo, fechaDesde, fechaHasta);
+    return matchesSearch && matchesFilter && matchesDate;
   });
 
   const stats = {
@@ -413,6 +417,37 @@ export default function Prestamos() {
               <div className="search-box">
                 <Search size={18} />
                 <input type="text" placeholder="Buscar por obra o socio..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} aria-label="Buscar préstamos por obra o socio" />
+              </div>
+              <div className="date-filters">
+                <div className="date-filter-box">
+                  <label htmlFor="prestamos-fecha-desde">Desde</label>
+                  <input
+                    id="prestamos-fecha-desde"
+                    type="date"
+                    value={fechaDesde}
+                    onChange={(e) => setFechaDesde(e.target.value)}
+                    aria-label="Filtrar préstamos desde fecha"
+                  />
+                </div>
+                <div className="date-filter-box">
+                  <label htmlFor="prestamos-fecha-hasta">Hasta</label>
+                  <input
+                    id="prestamos-fecha-hasta"
+                    type="date"
+                    value={fechaHasta}
+                    onChange={(e) => setFechaHasta(e.target.value)}
+                    aria-label="Filtrar préstamos hasta fecha"
+                  />
+                </div>
+                {(fechaDesde || fechaHasta) && (
+                  <button
+                    type="button"
+                    className="clear-dates-btn"
+                    onClick={() => { setFechaDesde(''); setFechaHasta(''); }}
+                  >
+                    <X size={14} /> Limpiar fechas
+                  </button>
+                )}
               </div>
               <div className="filter-box custom-dropdown">
                 <Filter size={18} />

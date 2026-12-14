@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { LogIn, User, Calendar, Menu, Users } from 'lucide-react';
+import { LogIn, User, Calendar, Menu, Users, X } from 'lucide-react';
 import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
 import { useData } from './context/DataContext.jsx';
 import { showWarning, showError } from './utils/dialog.js';
+import { isWithinDateRange } from './utils/dateFilter.js';
 
 export default function Ingresos() {
   const { socios: sociosRaw } = useData();
@@ -14,6 +15,8 @@ export default function Ingresos() {
   const [socioSearch, setSocioSearch] = useState('');
   const [showSocioResults, setShowSocioResults] = useState(false);
   const [selectedSocio, setSelectedSocio] = useState(null);
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
 
   const socios = (sociosRaw || []).filter(s => s.estado === 'activo');
 
@@ -69,6 +72,8 @@ export default function Ingresos() {
 
   const hoy = new Date().toDateString();
   const ingresosHoy = ingresos.filter(i => new Date(i.fechaHora).toDateString() === hoy);
+  const filteredIngresos = ingresos.filter(i => isWithinDateRange(i.fechaHora, fechaDesde, fechaHasta));
+  const ingresosVisibles = (fechaDesde || fechaHasta) ? filteredIngresos : filteredIngresos.slice(0, 100);
 
   const formatFechaHora = (fecha) => fecha ? new Date(fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -127,14 +132,48 @@ export default function Ingresos() {
           </form>
         </div>
 
+        <div className="filters-section">
+          <div className="date-filters">
+            <div className="date-filter-box">
+              <label htmlFor="ingresos-fecha-desde">Desde</label>
+              <input
+                id="ingresos-fecha-desde"
+                type="date"
+                value={fechaDesde}
+                onChange={(e) => setFechaDesde(e.target.value)}
+                aria-label="Filtrar ingresos desde fecha"
+              />
+            </div>
+            <div className="date-filter-box">
+              <label htmlFor="ingresos-fecha-hasta">Hasta</label>
+              <input
+                id="ingresos-fecha-hasta"
+                type="date"
+                value={fechaHasta}
+                onChange={(e) => setFechaHasta(e.target.value)}
+                aria-label="Filtrar ingresos hasta fecha"
+              />
+            </div>
+            {(fechaDesde || fechaHasta) && (
+              <button
+                type="button"
+                className="clear-dates-btn"
+                onClick={() => { setFechaDesde(''); setFechaHasta(''); }}
+              >
+                <X size={14} /> Limpiar fechas
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="table-section">
-          <div className="table-header"><h3>Últimos Ingresos</h3><span className="count">{ingresos.length} registros</span></div>
+          <div className="table-header"><h3>Últimos Ingresos</h3><span className="count">{filteredIngresos.length} registros</span></div>
           <div className="table-container">
             {loading ? <p style={{ padding: '1.5rem', opacity: 0.7 }}>Cargando...</p> : (
               <table className="gestion-table">
                 <thead><tr><th>Socio</th><th>DNI</th><th>Fecha y Hora</th></tr></thead>
                 <tbody>
-                  {ingresos.slice(0, 100).map(i => (
+                  {ingresosVisibles.map(i => (
                     <tr key={i.id}>
                       <td><div className="user-info"><User size={14} /><span>{i.socioNombre} {i.socioApellido}</span></div></td>
                       <td>{i.socioDni}</td>
