@@ -49,7 +49,7 @@ body:not(.home-page-active) {
     scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
-header {
+.home-page header {
     position: fixed;
     top: 0;
     left: 0;
@@ -381,7 +381,7 @@ body {
 }
 
 @media (max-width: 768px) {
-    header {
+    .home-page header {
         padding: 0 1rem;
     }
 
