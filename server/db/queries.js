@@ -1284,8 +1284,8 @@ async function getStats() {
         UNION ALL SELECT 'ejemplares', COUNT(*) FROM ejemplares
         UNION ALL SELECT 'ejemplares_disponibles', COUNT(*) FROM ejemplares WHERE estado = 'disponible'
         UNION ALL SELECT 'socios', COUNT(*) FROM socios WHERE estado != 'inactivo'
-        UNION ALL SELECT 'prestamos_activos', COUNT(*) FROM prestamos WHERE estado = 'activo'
-        UNION ALL SELECT 'prestamos_vencidos', COUNT(*) FROM prestamos WHERE estado = 'activo' AND fechaDevolucionPrevista < now()
+        UNION ALL SELECT 'prestamos_activos', COUNT(*) FROM prestamos WHERE estado = 'activo' AND fechaDevolucionPrevista >= now()
+        UNION ALL SELECT 'prestamos_vencidos', COUNT(*) FROM prestamos WHERE estado = 'vencido' OR (estado = 'activo' AND fechaDevolucionPrevista < now())
         UNION ALL SELECT 'prestamos_devueltos', COUNT(*) FROM prestamos WHERE estado = 'devuelto'
         UNION ALL SELECT 'reservas_pendientes', COUNT(*) FROM reservas WHERE estado = 'pendiente'
         UNION ALL SELECT 'sanciones_vigentes', COUNT(*) FROM sanciones WHERE estado = 'vigente'
