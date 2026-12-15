@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import './Gestion.css';
 import Sidebar from './Sidebar.jsx';
+import { useData } from './context/DataContext.jsx';
 import { showAlert, showError } from './utils/dialog.js';
 
 const DONACION_FORM_VACIO = {
@@ -33,6 +34,7 @@ const formatearDinero = (valor) => {
 const formatFecha = (fecha) => fecha ? new Date(fecha).toLocaleDateString('es-AR') : '—';
 
 export default function Donaciones() {
+  const { refreshObras } = useData();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [donaciones, setDonaciones] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -126,6 +128,9 @@ export default function Donaciones() {
       });
       setDonacionAAprobar(null);
       await cargarDonaciones();
+      // Refresca el catálogo global para que Obras.jsx (y el Dashboard) vean
+      // los nuevos ejemplares sin necesidad de recargar la página.
+      refreshObras();
       await showAlert(
         'Donación aprobada e incorporada al catálogo.',
         resultado?.obraReutilizada
