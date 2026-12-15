@@ -85,6 +85,31 @@ const CAMEL_MAP = {
     socioapellido: 'socioApellido', sociodni: 'socioDni', usuarionombre: 'usuarioNombre',
     tipoUbicacion: 'tipoUbicacion',
     tipoubicacion: 'tipoUbicacion',
+    fechalimiteretiro: 'fechaLimiteRetiro',
+    motivobaja: 'motivoBaja',
+    // Ampliación catalográfica (Bloque 2): columnas camelCase de obras
+    numeroclasificacion: 'numeroClasificacion',
+    anchocm: 'anchoCm',
+    paginacion: 'paginacion',
+    serie: 'serie',
+    temasprincipal: 'temaPrincipal',
+    palabrasclave: 'palabrasClave',
+    ubicacionestanteria: 'ubicacionEstanteria',
+    // Ampliación de Ingresos a Sala (Bloque 3): columnas camelCase de ingresos
+    tiposala: 'tipoSala',
+    fechahorasalida: 'fechaHoraSalida',
+    essocio: 'esSocio',
+    nombrevisitante: 'nombreVisitante',
+    dnivisitante: 'dniVisitante',
+    especialidad: 'especialidad',
+    // Donaciones (Bloque 4): columnas camelCase de donaciones
+    valorlibro: 'valorLibro',
+    donantenombre: 'donanteNombre',
+    donantedni: 'donanteDni',
+    donantecontacto: 'donanteContacto',
+    fechadonacion: 'fechaDonacion',
+    obraidcreada: 'obraIdCreada',
+    fechaaprobacion: 'fechaAprobacion',
 };
 
 function camelizeRow(row) {
@@ -286,24 +311,31 @@ async function getPersonas(filters = {}) {
 async function createObra(obraData) {
     return withTransaction(async (client) => {
         Validators.validateRequired(obraData.titulo, 'titulo');
-        Validators.validateRequired(obraData.isbn, 'isbn');
-        if (!Validators.validateISBN(obraData.isbn)) {
-            throw new Error('El ISBN proporcionado no es válido (debe ser ISBN-10 o ISBN-13)');
+        // El ISBN es opcional: si viene vacío o null se guarda como NULL
+        // (sin validar formato ni duplicados). Si se ingresa, se valida igual.
+        const isbn = String(obraData.isbn || '').trim() || null;
+        if (isbn !== null) {
+            if (!Validators.validateISBN(isbn)) {
+                throw new Error('El ISBN proporcionado no es válido (debe ser ISBN-10 o ISBN-13)');
+            }
+            const isbnDuplicado = await client.query('SELECT id FROM obras WHERE isbn = $1', [isbn]);
+            if (isbnDuplicado.rows.length > 0) throw new Error(`Ya existe una obra registrada con el ISBN "${isbn}".`);
         }
         if (obraData.anioPublicacion && !Validators.validateYear(obraData.anioPublicacion)) {
             throw new Error('El año de publicación no es válido');
         }
 
-        const isbnDuplicado = await client.query('SELECT id FROM obras WHERE isbn = $1', [obraData.isbn]);
-        if (isbnDuplicado.rows.length > 0) throw new Error(`Ya existe una obra registrada con el ISBN "${obraData.isbn}".`);
-
         const result = await client.query(
-            `INSERT INTO obras (isbn, titulo, subtitulo, categoria, editorial, lugarPublicacion, anioPublicacion, edicion, idioma, descripcion, cabecera)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+            `INSERT INTO obras (isbn, titulo, subtitulo, categoria, editorial, lugarPublicacion, anioPublicacion, edicion, idioma, descripcion, cabecera,
+                                numeroClasificacion, anchoCm, paginacion, serie, temaPrincipal, palabrasClave, ubicacionEstanteria)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
             [
-                obraData.isbn, obraData.titulo, obraData.subtitulo || null, obraData.categoria || null, obraData.editorial || null,
+                isbn, obraData.titulo, obraData.subtitulo || null, obraData.categoria || null, obraData.editorial || null,
                 obraData.lugarPublicacion || null, obraData.anioPublicacion || null, obraData.edicion || null,
-                obraData.idioma || null, obraData.descripcion || null, obraData.cabecera || null
+                obraData.idioma || null, obraData.descripcion || null, obraData.cabecera || null,
+                obraData.numeroClasificacion || null, obraData.anchoCm || null, obraData.paginacion || null,
+                obraData.serie || null, obraData.temaPrincipal || null, obraData.palabrasClave || null,
+                obraData.ubicacionEstanteria || null
             ]
         );
         const obraId = result.rows[0].id;
@@ -369,6 +401,7 @@ async function getObras(filters = {}) {
         const i = params.length;
         query += ` AND (
             o.titulo ILIKE $${i} OR o.subtitulo ILIKE $${i} OR o.isbn ILIKE $${i} OR
+            o.numeroClasificacion ILIKE $${i} OR o.temaPrincipal ILIKE $${i} OR o.palabrasClave ILIKE $${i} OR
             o.id IN (
                 SELECT op.obraId FROM obra_personas op JOIN personas p ON op.personaId = p.id
                 WHERE p.nombre ILIKE $${i} OR p.apellido ILIKE $${i}
@@ -377,6 +410,12 @@ async function getObras(filters = {}) {
     }
     if (filters.isbn) { params.push(filters.isbn); query += ` AND o.isbn = $${params.length}`; }
     if (filters.categoria) { params.push(filters.categoria); query += ` AND o.categoria = $${params.length}`; }
+    // Filtro específico por número de clasificación (búsqueda parcial,
+    // insensible a mayúsculas: ej. "621.317" encuentra "621.317-111").
+    if (filters.numeroClasificacion) {
+        params.push(`%${filters.numeroClasificacion}%`);
+        query += ` AND o.numeroClasificacion ILIKE $${params.length}`;
+    }
     if (filters.estado) { params.push(filters.estado); query += ` AND o.estado = $${params.length}`; }
     else { query += " AND o.estado != 'inactivo'"; }
     query += ' ORDER BY o.titulo ASC';
@@ -386,10 +425,20 @@ async function getObras(filters = {}) {
 }
 
 async function getObraById(id) {
-    const { rows } = await pool.query('SELECT * FROM obras WHERE id = $1', [id]);
+    // Columnas explícitas: garantiza que la ampliación catalográfica (Bloque 2)
+    // se devuelva completa para armar las fichas de impresión.
+    const { rows } = await pool.query(`
+        SELECT o.id, o.isbn, o.titulo, o.subtitulo, o.categoria, o.editorial,
+               o.lugarPublicacion, o.anioPublicacion, o.edicion, o.idioma,
+               o.descripcion, o.cabecera, o.estado, o.motivoBaja, o.fechaCreacion,
+               o.numeroClasificacion, o.anchoCm, o.paginacion, o.serie,
+               o.temaPrincipal, o.palabrasClave, o.ubicacionEstanteria
+        FROM obras o WHERE o.id = $1
+    `, [id]);
     const obra = camelizeRow(rows[0]);
     if (!obra) return null;
 
+    // Personas responsables (autores, compiladores, etc.) en orden de mención.
     const personasRes = await pool.query(`
         SELECT p.id, p.nombre, p.apellido, op.rol, op.orden
         FROM obra_personas op JOIN personas p ON op.personaId = p.id
@@ -397,10 +446,16 @@ async function getObraById(id) {
     `, [id]);
     obra.personas = personasRes.rows;
 
+    // Tomos con sus ejemplares (incluye numeroInventario, tipoUbicacion y ubicacion
+    // físicos, necesarios para la línea de inventario de las fichas).
     const tomosRes = await pool.query('SELECT * FROM tomos WHERE obraId = $1 ORDER BY numero ASC', [id]);
     obra.tomos = camelizeRows(tomosRes.rows);
     for (const tomo of obra.tomos) {
-        const ejemplaresRes = await pool.query('SELECT *, tipoUbicacion AS "tipoUbicacion" FROM ejemplares WHERE tomoId = $1 ORDER BY numeroInventario ASC', [tomo.id]);
+        const ejemplaresRes = await pool.query(`
+            SELECT e.id, e.tomoId, e.numeroControl, e.numeroInventario, e.ubicacion,
+                   e.tipoUbicacion, e.estado, e.motivoBaja, e.fechaAlta
+            FROM ejemplares e WHERE e.tomoId = $1 ORDER BY e.numeroInventario ASC
+        `, [tomo.id]);
         tomo.ejemplares = camelizeRows(ejemplaresRes.rows);
     }
 
@@ -413,6 +468,19 @@ async function updateObra(id, updates) {
             Validators.validateRequired(updates.titulo, 'titulo');
         }
         const normalizedUpdates = { ...updates };
+        if (normalizedUpdates.isbn !== undefined) {
+            // El ISBN es opcional: vacío/null se guarda como NULL; si viene
+            // con valor se valida el formato y que no pertenezca a otra obra.
+            const isbnStr = String(normalizedUpdates.isbn || '').trim();
+            normalizedUpdates.isbn = isbnStr === '' ? null : isbnStr;
+            if (normalizedUpdates.isbn !== null) {
+                if (!Validators.validateISBN(normalizedUpdates.isbn)) {
+                    throw new Error('El ISBN proporcionado no es válido (debe ser ISBN-10 o ISBN-13)');
+                }
+                const isbnDuplicado = await pool.query('SELECT id FROM obras WHERE isbn = $1 AND id != $2', [normalizedUpdates.isbn, id]);
+                if (isbnDuplicado.rows.length > 0) throw new Error(`Ya existe una obra registrada con el ISBN "${normalizedUpdates.isbn}".`);
+            }
+        }
         if (normalizedUpdates.anioPublicacion === '') {
             normalizedUpdates.anioPublicacion = null;
         }
@@ -422,7 +490,9 @@ async function updateObra(id, updates) {
             }
         }
 
-        const camposDirectos = ['titulo', 'subtitulo', 'categoria', 'editorial', 'lugarPublicacion', 'anioPublicacion', 'edicion', 'idioma', 'descripcion', 'cabecera'];
+        const camposDirectos = ['isbn', 'titulo', 'subtitulo', 'categoria', 'editorial', 'lugarPublicacion', 'anioPublicacion', 'edicion', 'idioma', 'descripcion', 'cabecera',
+            // Ampliación catalográfica (Bloque 2)
+            'numeroClasificacion', 'anchoCm', 'paginacion', 'serie', 'temaPrincipal', 'palabrasClave', 'ubicacionEstanteria'];
         const fields = [];
         const values = [];
         camposDirectos.forEach(key => {
@@ -470,8 +540,13 @@ async function updateObra(id, updates) {
     }
 }
 
-async function darDeBajaObra(id, usuarioId) {
+async function darDeBajaObra(id, usuarioId, motivoBaja) {
     try {
+        // El motivo de baja es obligatorio
+        const motivo = String(motivoBaja || '').trim();
+        if (!motivo) {
+            throw new Error('Debe indicar el motivo de la baja de la obra');
+        }
         const ok = await withTransaction(async (client) => {
             const prestamosActivos = await client.query(`
                 SELECT COUNT(*) as count FROM prestamos p
@@ -496,7 +571,7 @@ async function darDeBajaObra(id, usuarioId) {
             if (parseInt(reservasPendientes.rows[0].count) > 0) {
                 throw new Error(`No se puede dar de baja la obra: tiene ${reservasPendientes.rows[0].count} reserva(s) pendiente(s).`);
             }
-            const result = await client.query(`UPDATE obras SET estado = 'inactivo' WHERE id = $1`, [id]);
+            const result = await client.query(`UPDATE obras SET estado = 'inactivo', motivoBaja = $2 WHERE id = $1`, [id, motivo]);
             if (result.rowCount > 0) {
                 await client.query(`
                     UPDATE ejemplares SET estado = 'baja'
@@ -506,7 +581,7 @@ async function darDeBajaObra(id, usuarioId) {
             }
             return result.rowCount > 0;
         });
-        await registrarAuditoria(pool, usuarioId, 'baja', 'obras', id, 'Obra dada de baja');
+        await registrarAuditoria(pool, usuarioId, 'baja', 'obras', id, `Obra dada de baja. Motivo: ${motivo}`);
         return ok;
     } catch (error) {
         await registrarAuditoria(pool, usuarioId, 'baja', 'obras', id, error.message, 'fallo');
@@ -633,6 +708,24 @@ async function updateEjemplar(id, updates) {
         if (updates.estado !== undefined) {
             values.push(updates.estado);
             fields.push(`estado = $${values.length}`);
+
+            if (updates.estado === 'baja') {
+                // El motivo de baja del ejemplar es obligatorio
+                const motivo = String(updates.motivoBaja || '').trim();
+                if (!motivo) {
+                    throw new Error('Debe indicar el motivo de la baja del ejemplar');
+                }
+                values.push(motivo);
+                fields.push(`motivoBaja = $${values.length}`);
+            } else {
+                // Al volver a otro estado se limpia el motivo de baja anterior
+                values.push(null);
+                fields.push(`motivoBaja = $${values.length}`);
+            }
+        } else if (updates.motivoBaja !== undefined) {
+            // Motivo aislado (sin cambio de estado): se normaliza a NULL si vacío
+            values.push(String(updates.motivoBaja || '').trim() || null);
+            fields.push(`motivoBaja = $${values.length}`);
         }
 
         // Capturamos cualquier variante enviada al actualizar
@@ -652,7 +745,11 @@ async function updateEjemplar(id, updates) {
         const queryText = `UPDATE ejemplares SET ${fields.join(', ')} WHERE id = $${values.length}`;
         const result = await pool.query(queryText, values);
         
-        await registrarAuditoria(pool, updates.usuarioId, 'modificar', 'ejemplares', id, `Ejemplar actualizado`);
+        if (updates.estado === 'baja') {
+            await registrarAuditoria(pool, updates.usuarioId, 'baja', 'ejemplares', id, `Ejemplar dado de baja. Motivo: ${String(updates.motivoBaja || '').trim()}`);
+        } else {
+            await registrarAuditoria(pool, updates.usuarioId, 'modificar', 'ejemplares', id, `Ejemplar actualizado`);
+        }
         return result.rowCount > 0;
     } catch (error) {
         console.error('Error al actualizar ejemplar:', error);
@@ -702,7 +799,14 @@ async function createSocio(socioData) {
 }
 
 async function getSocios(filters = {}) {
-    let query = 'SELECT * FROM socios WHERE 1=1';
+    // cantidadSancionesPrevias: usada por el modal "Devolver y sancionar"
+    // del frontend para precalcular la escala automática de sanciones.
+    let query = `
+        SELECT s.*,
+               (SELECT COUNT(*) FROM sanciones sc WHERE sc.socioId = s.id) as "cantidadSancionesPrevias"
+        FROM socios s
+        WHERE 1=1
+    `;
     const params = [];
     if (filters.search) {
         params.push(`%${filters.search}%`);
@@ -718,7 +822,12 @@ async function getSocios(filters = {}) {
 }
 
 async function getSocioById(id) {
-    const { rows } = await pool.query('SELECT * FROM socios WHERE id = $1', [id]);
+    const { rows } = await pool.query(`
+        SELECT s.*,
+               (SELECT COUNT(*) FROM sanciones sc WHERE sc.socioId = s.id) as "cantidadSancionesPrevias"
+        FROM socios s
+        WHERE s.id = $1
+    `, [id]);
     return camelizeRow(rows[0]) || null;
 }
 
@@ -797,29 +906,87 @@ async function darDeBajaSocio(id, usuarioId) {
 
 // ===== SANCIONES =====
 
+const SANCION_PERMANENTE_FIN = '2099-12-31T23:59:59Z';
+
+async function getCantidadSancionesPrevias(socioId) {
+    const { rows } = await pool.query('SELECT COUNT(*) as count FROM sanciones WHERE socioId = $1', [socioId]);
+    return parseInt(rows[0].count, 10);
+}
+
+// Escalonamiento automático de sanciones según las sanciones previas del socio,
+// aplicado sobre los días base de atraso (diasBase, mínimo 1):
+//   0 previas (1ª sanción): diasBase × 1
+//   1 previa  (2ª sanción): diasBase × 5
+//   2 previas (3ª sanción): 365 días (1 año)
+//   3+ previas (4ª o superior): sanción permanente
+function calcularSancionEscalonada(cantidadPrevias, diasBase) {
+    const base = Math.max(1, parseInt(diasBase, 10) || 1);
+    const nivel = (parseInt(cantidadPrevias, 10) || 0) + 1;
+    if (nivel >= 4) return { permanente: true, dias: null, nivel };
+    if (nivel === 3) return { permanente: false, dias: 365, nivel };
+    if (nivel === 2) return { permanente: false, dias: base * 5, nivel };
+    return { permanente: false, dias: base, nivel };
+}
+
 async function aplicarSancion(sancionData) {
     try {
-        const id = await withTransaction(async (client) => {
+        const resultado = await withTransaction(async (client) => {
             Validators.validateRequired(sancionData.socioId, 'socioId');
             Validators.validateRequired(sancionData.motivo, 'motivo');
-            Validators.validateRequired(sancionData.fechaFin, 'fechaFin');
 
-            if (new Date(sancionData.fechaFin) <= new Date()) {
-                throw new Error('La fecha de fin de la sanción debe ser posterior a la fecha actual');
-            }
             const socio = await client.query('SELECT * FROM socios WHERE id = $1', [sancionData.socioId]);
             if (socio.rows.length === 0) throw new Error('El socio especificado no existe');
 
+            const previas = await client.query('SELECT COUNT(*) as count FROM sanciones WHERE socioId = $1', [sancionData.socioId]);
+            const cantidadPrevias = parseInt(previas.rows[0].count, 10);
+
+            // Escalonamiento automático: si el llamador manda diasBase (días de
+            // atraso), la fechaFin se calcula acá según la escala. Si no, se
+            // usa la fechaFin explícita (comportamiento clásico, retropatible).
+            let fechaFin = sancionData.fechaFin;
+            let escalado = null;
+            if (sancionData.diasBase !== undefined && sancionData.diasBase !== null) {
+                escalado = calcularSancionEscalonada(cantidadPrevias, sancionData.diasBase);
+                if (escalado.permanente) {
+                    fechaFin = SANCION_PERMANENTE_FIN;
+                } else {
+                    const f = new Date();
+                    f.setDate(f.getDate() + escalado.dias);
+                    fechaFin = f.toISOString();
+                }
+            }
+            Validators.validateRequired(fechaFin, 'fechaFin');
+
+            if (new Date(fechaFin) <= new Date()) {
+                throw new Error('La fecha de fin de la sanción debe ser posterior a la fecha actual');
+            }
+
+            const observaciones = sancionData.observaciones
+                || (escalado && escalado.permanente ? 'Sanción permanente' : null);
+
             const result = await client.query(
                 `INSERT INTO sanciones (socioId, usuarioId, motivo, fechaFin, observaciones) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-                [sancionData.socioId, sancionData.usuarioId || null, sancionData.motivo, sancionData.fechaFin, sancionData.observaciones || null]
+                [sancionData.socioId, sancionData.usuarioId || null, sancionData.motivo, fechaFin, observaciones]
             );
             await client.query(`UPDATE socios SET estado = 'sancionado' WHERE id = $1`, [sancionData.socioId]);
-            return result.rows[0].id;
+            return { id: result.rows[0].id, escalado, cantidadPrevias };
         });
-        await registrarAuditoria(pool, sancionData.usuarioId, 'crear', 'sanciones', id, `Sanción aplicada a socio ${sancionData.socioId}: ${sancionData.motivo}`);
-        const { rows } = await pool.query('SELECT * FROM sanciones WHERE id = $1', [id]);
-        return camelizeRow(rows[0]);
+
+        const detalle = resultado.escalado
+            ? (resultado.escalado.permanente
+                ? `Sanción permanente aplicada a socio ${sancionData.socioId} (${resultado.cantidadPrevias + 1}ª sanción)`
+                : `Sanción de ${resultado.escalado.dias} día(s) aplicada a socio ${sancionData.socioId} (${resultado.escalado.nivel}ª sanción, ${resultado.cantidadPrevias} previa/s)`)
+            : `Sanción aplicada a socio ${sancionData.socioId}: ${sancionData.motivo}`;
+        await registrarAuditoria(pool, sancionData.usuarioId, 'crear', 'sanciones', resultado.id, detalle);
+
+        const { rows } = await pool.query('SELECT * FROM sanciones WHERE id = $1', [resultado.id]);
+        const sancion = camelizeRow(rows[0]);
+        if (resultado.escalado) {
+            sancion.cantidadSancionesPrevias = resultado.cantidadPrevias;
+            sancion.nivelSancion = resultado.escalado.nivel;
+            sancion.permanente = resultado.escalado.permanente;
+        }
+        return sancion;
     } catch (error) {
         await registrarAuditoria(pool, sancionData.usuarioId, 'crear', 'sanciones', null, error.message, 'fallo');
         console.error('Error al aplicar sanción:', error);
@@ -865,6 +1032,38 @@ async function tieneSancionVigente(socioId) {
 }
 
 // ===== PRÉSTAMOS =====
+
+// ============================================================================
+// Regla de Horario de Verano (receso diciembre – inicio de clases):
+// - Si el préstamo se crea después del 14 de diciembre (del 15 de diciembre
+//   al último día de febrero), la devolución prevista es el 1 de marzo:
+//   del año siguiente si se crea en diciembre, o del mismo año si es en
+//   enero/febrero.
+// - Si se crea antes del 14 de diciembre pero "hoy + 14 días" caería entre
+//   el 15 y el 31 de diciembre, se topa la fecha límite al 14 de diciembre
+//   (2ª semana de diciembre, 23:59).
+// ============================================================================
+const DIA_CORTE_DICIEMBRE = 14;
+
+function calcularFechaDevolucionPrevista(fecha = new Date()) {
+    const anio = fecha.getFullYear();
+    const mes = fecha.getMonth(); // 0 = enero ... 11 = diciembre
+    const dia = fecha.getDate();
+
+    const enReceso = (mes === 11 && dia > DIA_CORTE_DICIEMBRE) || mes === 0 || mes === 1;
+    if (enReceso) {
+        const anioDestino = mes === 11 ? anio + 1 : anio;
+        return new Date(anioDestino, 2, 1, 23, 59, 59).toISOString();
+    }
+
+    const limite = new Date(fecha);
+    limite.setDate(limite.getDate() + 14);
+    if (mes === 11 && dia <= DIA_CORTE_DICIEMBRE
+        && limite.getMonth() === 11 && limite.getDate() > DIA_CORTE_DICIEMBRE) {
+        return new Date(anio, 11, DIA_CORTE_DICIEMBRE, 23, 59, 59).toISOString();
+    }
+    return limite.toISOString();
+}
 
 async function createPrestamo(prestamoData) {
     try {
@@ -919,9 +1118,9 @@ async function createPrestamo(prestamoData) {
                 if (!reservaACerrar) throw new Error(`El ejemplar no está disponible (estado actual: ${ejemplar.estado})`);
             }
 
-            const fechaDevolucionPrevista = prestamoData.fechaDevolucionPrevista || (() => {
-                const f = new Date(); f.setDate(f.getDate() + 14); return f.toISOString();
-            })();
+            // 14 días corridos, salvo regla de Horario de Verano
+            // (ver calcularFechaDevolucionPrevista)
+            const fechaDevolucionPrevista = prestamoData.fechaDevolucionPrevista || calcularFechaDevolucionPrevista();
 
             const result = await client.query(
                 `INSERT INTO prestamos (ejemplarId, socioId, usuarioId, fechaDevolucionPrevista, observaciones)
@@ -972,7 +1171,8 @@ async function getPrestamos(filters = {}) {
                (SELECT string_agg(TRIM(per.nombre || ' ' || COALESCE(per.apellido, '')), ', ')
                 FROM obra_personas op JOIN personas per ON op.personaId = per.id
                 WHERE op.obraId = o.id) as "autoresTexto",
-               s.nombre as "socioNombre", s.apellido as "socioApellido", s.dni as "socioDni", s.estado as "socioEstado"
+               s.nombre as "socioNombre", s.apellido as "socioApellido", s.dni as "socioDni", s.estado as "socioEstado",
+               (SELECT COUNT(*) FROM sanciones sc WHERE sc.socioId = p.socioId) as "cantidadSancionesPrevias"
         FROM prestamos p
         LEFT JOIN ejemplares ej ON p.ejemplarId = ej.id
         LEFT JOIN tomos t ON ej.tomoId = t.id
@@ -1034,7 +1234,13 @@ async function devolverLibro(prestamoId, usuarioId) {
 
                 if (reservaPendiente) {
                     await client.query(`UPDATE ejemplares SET estado = 'reservado' WHERE id = $1`, [prestamo.ejemplarid]);
-                    await client.query('UPDATE reservas SET ejemplarAsignadoId = $1 WHERE id = $2', [prestamo.ejemplarid, reservaPendiente.id]);
+                    // El ejemplar ya está disponible: la reserva tiene 5 días
+                    // para retirarlo (fechaLimiteRetiro). Mientras tanto, en
+                    // espera, la reserva no vence.
+                    await client.query(
+                        `UPDATE reservas SET ejemplarAsignadoId = $1, fechaLimiteRetiro = now() + INTERVAL '5 days' WHERE id = $2`,
+                        [prestamo.ejemplarid, reservaPendiente.id]
+                    );
                     reservaAtendida = camelizeRow(reservaPendiente);
                 } else {
                     await client.query(`UPDATE ejemplares SET estado = 'disponible' WHERE id = $1`, [prestamo.ejemplarid]);
@@ -1106,6 +1312,50 @@ async function actualizarPrestamosVencidos() {
         `UPDATE prestamos SET estado = 'vencido' WHERE estado = 'activo' AND fechaDevolucionPrevista < now()`
     );
     return result.rowCount;
+}
+
+// Vence las reservas cuyo ejemplar ya está apartado (fechaLimiteRetiro < now())
+// sin que el socio lo haya retirado. El ejemplar se reasigna a la siguiente
+// reserva pendiente de la cola (con nuevos 5 días) o vuelve a 'disponible'.
+// Las reservas "en espera" (ejemplarAsignadoId IS NULL) nunca vencen.
+// Se llama junto con actualizarPrestamosVencidos desde la ruta
+// POST /prestamos/actualizar-vencidos.
+async function actualizarReservasVencidas() {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const vencidas = await client.query(`
+            UPDATE reservas SET estado = 'vencida'
+            WHERE estado = 'pendiente'
+              AND ejemplarAsignadoId IS NOT NULL
+              AND fechaLimiteRetiro IS NOT NULL
+              AND fechaLimiteRetiro < now()
+            RETURNING id, obraId AS "obraId", ejemplarAsignadoId
+        `);
+        for (const reserva of vencidas.rows) {
+            const siguiente = await client.query(`
+                SELECT id FROM reservas
+                WHERE obraId = $1 AND estado = 'pendiente' AND ejemplarAsignadoId IS NULL AND id != $2
+                ORDER BY prioridad ASC LIMIT 1
+            `, [reserva.obraId, reserva.id]);
+            if (siguiente.rows.length > 0) {
+                await client.query(
+                    `UPDATE reservas SET ejemplarAsignadoId = $1, fechaLimiteRetiro = now() + INTERVAL '5 days' WHERE id = $2`,
+                    [reserva.ejemplarAsignadoId, siguiente.rows[0].id]
+                );
+            } else {
+                await client.query(`UPDATE ejemplares SET estado = 'disponible' WHERE id = $1`, [reserva.ejemplarAsignadoId]);
+            }
+        }
+        await client.query('COMMIT');
+        return vencidas.rowCount;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        console.error('Error al actualizar reservas vencidas:', error);
+        throw error;
+    } finally {
+        client.release();
+    }
 }
 
 // ===== RESERVAS =====
@@ -1205,7 +1455,11 @@ async function cancelarReserva(id, usuarioId) {
                 const siguiente = siguienteRes.rows[0];
 
                 if (siguiente) {
-                    await client.query('UPDATE reservas SET ejemplarAsignadoId = $1 WHERE id = $2', [reserva.ejemplarasignadoid, siguiente.id]);
+                    // La siguiente en la cola también tiene 5 días para retirar
+                    await client.query(
+                        `UPDATE reservas SET ejemplarAsignadoId = $1, fechaLimiteRetiro = now() + INTERVAL '5 days' WHERE id = $2`,
+                        [reserva.ejemplarasignadoid, siguiente.id]
+                    );
                     // el ejemplar queda "reservado" igual, pero ahora para la próxima persona en la cola
                 } else {
                     await client.query(`UPDATE ejemplares SET estado = 'disponible' WHERE id = $1`, [reserva.ejemplarasignadoid]);
@@ -1230,27 +1484,102 @@ async function atenderReserva(id, usuarioId) {
 
 // ===== INGRESOS A SALA =====
 
+const TIPOS_SALA = ['parlante', 'silenciosa'];
+
 async function registrarIngreso(ingresoData) {
     try {
-        Validators.validateRequired(ingresoData.socioId, 'socioId');
+        const tipoSala = String(ingresoData.tipoSala || 'silenciosa').trim() || 'silenciosa';
+        if (!TIPOS_SALA.includes(tipoSala)) {
+            throw new Error('El tipo de sala debe ser "parlante" o "silenciosa"');
+        }
+
+        const socioId = ingresoData.socioId ? Number(ingresoData.socioId) : null;
+        let esSocio = false;
+        let nombreVisitante = null;
+        let dniVisitante = null;
+
+        if (socioId) {
+            // Socio registrado: se asocia al socio existente.
+            const socioRes = await pool.query('SELECT id FROM socios WHERE id = $1', [socioId]);
+            if (socioRes.rows.length === 0) throw new Error('El socio especificado no existe');
+            esSocio = true;
+        } else {
+            // Visitante externo / no socio: el nombre es obligatorio;
+            // DNI y especialidad quedan opcionales.
+            Validators.validateRequired(ingresoData.nombreVisitante, 'nombre y apellido del visitante');
+            nombreVisitante = String(ingresoData.nombreVisitante).trim();
+            dniVisitante = String(ingresoData.dniVisitante || '').trim() || null;
+        }
+
+        const especialidad = String(ingresoData.especialidad || '').trim() || null;
+
         const { rows } = await pool.query(
-            'INSERT INTO ingresos (socioId, observaciones) VALUES ($1, $2) RETURNING *',
-            [ingresoData.socioId, ingresoData.observaciones || null]
+            `INSERT INTO ingresos (socioId, tipoSala, esSocio, nombreVisitante, dniVisitante, especialidad, observaciones)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+            [socioId, tipoSala, esSocio, nombreVisitante, dniVisitante, especialidad, ingresoData.observaciones || null]
+        );
+
+        await registrarAuditoria(
+            pool, ingresoData.usuarioId, 'crear', 'ingresos', rows[0].id,
+            esSocio
+                ? `Ingreso registrado: socio ${socioId} (${tipoSala})`
+                : `Ingreso registrado: visitante ${nombreVisitante}${dniVisitante ? ` (DNI ${dniVisitante})` : ''} (${tipoSala})`
         );
         return camelizeRow(rows[0]);
     } catch (error) {
+        await registrarAuditoria(pool, ingresoData.usuarioId, 'crear', 'ingresos', null, error.message, 'fallo');
         console.error('Error al registrar ingreso:', error);
         throw error;
     }
 }
 
+async function registrarSalidaIngreso(id, usuarioId) {
+    try {
+        const parsedId = Number(id);
+        if (!Number.isInteger(parsedId) || parsedId <= 0) throw new Error('ID de ingreso inválido');
+
+        const { rows } = await pool.query('SELECT * FROM ingresos WHERE id = $1', [parsedId]);
+        const ingreso = rows[0];
+        if (!ingreso) throw new Error('Ingreso no encontrado');
+        if (ingreso.fechahorasalida) throw new Error('Ya está registrada la salida de este ingreso');
+
+        await pool.query('UPDATE ingresos SET fechaHoraSalida = now() WHERE id = $1', [parsedId]);
+        await registrarAuditoria(pool, usuarioId, 'salida', 'ingresos', parsedId, `Salida registrada para el ingreso #${parsedId}`);
+        return true;
+    } catch (error) {
+        await registrarAuditoria(pool, usuarioId, 'salida', 'ingresos', Number(id) > 0 ? Number(id) : null, error.message, 'fallo');
+        console.error('Error al registrar salida de ingreso:', error);
+        throw error;
+    }
+}
+
 async function getIngresos(filters = {}) {
+    // LEFT JOIN: los ingresos de no socios tienen socioId NULL y no deben
+    // quedar ocultos por el JOIN con socios.
     let query = `
-        SELECT i.*, s.nombre as "socioNombre", s.apellido as "socioApellido", s.dni as "socioDni"
-        FROM ingresos i JOIN socios s ON i.socioId = s.id WHERE 1=1
+        SELECT i.*, s.nombre as "socioNombre", s.apellido as "socioApellido", s.dni as "socioDni", s.tipoSocio as "tipoSocio"
+        FROM ingresos i
+        LEFT JOIN socios s ON i.socioId = s.id
+        WHERE 1=1
     `;
     const params = [];
     if (filters.socioId) { params.push(filters.socioId); query += ` AND i.socioId = $${params.length}`; }
+    if (filters.tipoSala) { params.push(filters.tipoSala); query += ` AND i.tipoSala = $${params.length}`; }
+    // Filtro por condición: acepta 'socios'/'true' (solo socios) o
+    // 'nosocios'/'false' (solo no socios).
+    if (filters.esSocio !== undefined && filters.esSocio !== null && filters.esSocio !== '') {
+        const valor = filters.esSocio === true || filters.esSocio === 'true' || filters.esSocio === 'socios';
+        params.push(valor);
+        query += ` AND i.esSocio = $${params.length}`;
+    }
+    if (filters.search) {
+        params.push(`%${filters.search}%`);
+        const i = params.length;
+        query += ` AND (
+            s.nombre ILIKE $${i} OR s.apellido ILIKE $${i} OR s.dni ILIKE $${i} OR
+            i.nombreVisitante ILIKE $${i} OR i.dniVisitante ILIKE $${i}
+        )`;
+    }
     const fechaDesde = parseDateFilterBound(filters.fechaDesde, false);
     const fechaHasta = parseDateFilterBound(filters.fechaHasta, true);
     if (fechaDesde) { params.push(fechaDesde); query += ` AND i.fechaHora >= $${params.length}`; }
@@ -1305,6 +1634,260 @@ async function darDeBajaDocumento(id, usuarioId) {
     const result = await pool.query(`UPDATE documentos_institucionales SET estado = 'inactivo' WHERE id = $1`, [id]);
     await registrarAuditoria(pool, usuarioId, 'baja', 'documentos', id, 'Documento dado de baja');
     return result.rowCount > 0;
+}
+
+// ===== DONACIONES (Bloque 4) =====
+
+async function createDonacion(donacionData) {
+    try {
+        Validators.validateRequired(donacionData.titulo, 'titulo');
+        Validators.validateRequired(donacionData.autores, 'autores');
+        Validators.validateRequired(donacionData.donanteNombre, 'nombre del donante');
+        const cantidad = parseInt(donacionData.cantidad, 10);
+        if (!Number.isInteger(cantidad) || cantidad < 1) {
+            throw new Error('La cantidad de libros donados debe ser al menos 1');
+        }
+        let valorLibro = null;
+        if (donacionData.valorLibro !== undefined && donacionData.valorLibro !== null && String(donacionData.valorLibro).trim() !== '') {
+            valorLibro = Number(donacionData.valorLibro);
+            if (Number.isNaN(valorLibro) || valorLibro < 0) throw new Error('El valor del libro no es válido');
+        }
+
+        const { rows } = await pool.query(
+            `INSERT INTO donaciones (titulo, autores, editorial, tomo, valorLibro, cantidad,
+                                     donanteNombre, donanteDni, donanteContacto, observaciones, usuarioId)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+            [
+                String(donacionData.titulo).trim(),
+                String(donacionData.autores).trim(),
+                donacionData.editorial ? String(donacionData.editorial).trim() : null,
+                donacionData.tomo ? String(donacionData.tomo).trim() : 'Único',
+                valorLibro,
+                cantidad,
+                String(donacionData.donanteNombre).trim(),
+                donacionData.donanteDni ? String(donacionData.donanteDni).trim() : null,
+                donacionData.donanteContacto ? String(donacionData.donanteContacto).trim() : null,
+                donacionData.observaciones ? String(donacionData.observaciones).trim() : null,
+                donacionData.usuarioId || null
+            ]
+        );
+        await registrarAuditoria(
+            pool, donacionData.usuarioId, 'crear', 'donaciones', rows[0].id,
+            `Donación registrada: "${rows[0].titulo}" (${cantidad} ejemplar/es, donante: ${rows[0].donantenombre})`
+        );
+        return camelizeRow(rows[0]);
+    } catch (error) {
+        await registrarAuditoria(pool, donacionData.usuarioId, 'crear', 'donaciones', null, error.message, 'fallo');
+        console.error('Error al crear donación:', error);
+        throw error;
+    }
+}
+
+async function getDonaciones(filters = {}) {
+    let query = 'SELECT * FROM donaciones WHERE 1=1';
+    const params = [];
+    if (filters.estado) { params.push(filters.estado); query += ` AND estado = $${params.length}`; }
+    if (filters.search) {
+        params.push(`%${filters.search}%`);
+        const i = params.length;
+        query += ` AND (titulo ILIKE $${i} OR autores ILIKE $${i} OR donanteNombre ILIKE $${i} OR donanteDni ILIKE $${i})`;
+    }
+    const fechaDesde = parseDateFilterBound(filters.fechaDesde, false);
+    const fechaHasta = parseDateFilterBound(filters.fechaHasta, true);
+    if (fechaDesde) { params.push(fechaDesde); query += ` AND fechaDonacion >= $${params.length}`; }
+    if (fechaHasta) { params.push(fechaHasta); query += ` AND fechaDonacion <= $${params.length}`; }
+    query += ' ORDER BY fechaDonacion DESC, id DESC';
+    if (filters.limit) { params.push(filters.limit); query += ` LIMIT $${params.length}`; }
+    const { rows } = await pool.query(query, params);
+    return camelizeRows(rows);
+}
+
+async function getDonacionById(id) {
+    const donacionId = Number(id);
+    if (!Number.isInteger(donacionId) || donacionId <= 0) return null;
+    const { rows } = await pool.query('SELECT * FROM donaciones WHERE id = $1', [donacionId]);
+    return camelizeRow(rows[0]) || null;
+}
+
+// Aprueba una donación pendiente e incorpora sus ejemplares al catálogo:
+// reutiliza la obra existente con el mismo título (o la de obraIdExistente) o
+// crea una obra nueva con autores y tomo; crea `cantidad` ejemplares en
+// estado 'disponible' con numeroControl/numeroInventario automáticos; y pasa
+// la donación a 'aprobada' con obraIdCreada y fechaAprobacion.
+async function aprobarDonacion(id, datosCatalogo = {}, usuarioId) {
+    const donacionId = Number(id);
+    try {
+        if (!Number.isInteger(donacionId) || donacionId <= 0) throw new Error('ID de donación inválido');
+        const datos = datosCatalogo || {};
+
+        const resultado = await withTransaction(async (client) => {
+            const donacionRes = await client.query('SELECT * FROM donaciones WHERE id = $1', [donacionId]);
+            const donacion = donacionRes.rows[0];
+            if (!donacion) throw new Error('Donación no encontrada');
+            if (donacion.estado !== 'pendiente') {
+                throw new Error(`La donación ya fue ${donacion.estado === 'aprobada' ? 'aprobada' : 'rechazada'} previamente`);
+            }
+
+            let obraId = null;
+            let obraReutilizada = false;
+
+            if (datos.obraIdExistente) {
+                const obraRes = await client.query('SELECT id FROM obras WHERE id = $1', [Number(datos.obraIdExistente)]);
+                if (obraRes.rows.length === 0) throw new Error('La obra existente indicada no fue encontrada');
+                obraId = obraRes.rows[0].id;
+                obraReutilizada = true;
+            } else {
+                const existente = await client.query(
+                    'SELECT id FROM obras WHERE LOWER(titulo) = LOWER($1) LIMIT 1',
+                    [donacion.titulo]
+                );
+                if (existente.rows.length > 0) {
+                    obraId = existente.rows[0].id;
+                    obraReutilizada = true;
+                }
+            }
+
+            let tomoId = null;
+            if (obraReutilizada) {
+                const tomoRes = await client.query(
+                    'SELECT id FROM tomos WHERE obraId = $1 AND numero = $2 LIMIT 1',
+                    [obraId, donacion.tomo || 'Único']
+                );
+                if (tomoRes.rows.length > 0) {
+                    tomoId = tomoRes.rows[0].id;
+                } else {
+                    const nuevoTomo = await client.query(
+                        'INSERT INTO tomos (obraId, numero) VALUES ($1, $2) RETURNING id',
+                        [obraId, donacion.tomo || 'Único']
+                    );
+                    tomoId = nuevoTomo.rows[0].id;
+                }
+            } else {
+                // Obra nueva: el ISBN es opcional; si se ingresa, se valida formato y unicidad.
+                const isbn = String(datos.isbn || '').trim() || null;
+                if (isbn !== null) {
+                    if (!Validators.validateISBN(isbn)) {
+                        throw new Error('El ISBN proporcionado no es válido (debe ser ISBN-10 o ISBN-13)');
+                    }
+                    const isbnDuplicado = await client.query('SELECT id FROM obras WHERE isbn = $1', [isbn]);
+                    if (isbnDuplicado.rows.length > 0) throw new Error(`Ya existe una obra registrada con el ISBN "${isbn}".`);
+                }
+
+                const obraRes = await client.query(
+                    `INSERT INTO obras (isbn, titulo, editorial, categoria, descripcion)
+                     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+                    [
+                        isbn,
+                        donacion.titulo,
+                        donacion.editorial || null,
+                        datos.categoria ? String(datos.categoria).trim() : 'Donación',
+                        `Obra incorporada al catálogo desde una donación (donante: ${donacion.donantenombre}).`
+                    ]
+                );
+                obraId = obraRes.rows[0].id;
+
+                // Autores de la donación: texto libre separado por coma o punto y
+                // coma. Cada entrada se vincula en personas/obra_personas como autor.
+                const autores = String(donacion.autores || '')
+                    .split(/[,;]/)
+                    .map(s => s.trim())
+                    .filter(Boolean);
+                for (let idx = 0; idx < autores.length; idx++) {
+                    const texto = autores[idx];
+                    const palabras = texto.split(/\s+/);
+                    const nombrePersona = palabras.length > 1 ? palabras.slice(0, -1).join(' ') : texto;
+                    const apellidoPersona = palabras.length > 1 ? palabras[palabras.length - 1] : null;
+                    const personaExistente = await client.query(
+                        `SELECT id FROM personas WHERE nombre = $1 AND COALESCE(apellido,'') = COALESCE($2,'')`,
+                        [nombrePersona, apellidoPersona]
+                    );
+                    let personaId;
+                    if (personaExistente.rows.length > 0) {
+                        personaId = personaExistente.rows[0].id;
+                    } else {
+                        const nuevaPersona = await client.query(
+                            'INSERT INTO personas (nombre, apellido) VALUES ($1, $2) RETURNING id',
+                            [nombrePersona, apellidoPersona]
+                        );
+                        personaId = nuevaPersona.rows[0].id;
+                    }
+                    await client.query(
+                        'INSERT INTO obra_personas (obraId, personaId, rol, orden) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+                        [obraId, personaId, 'autor', idx + 1]
+                    );
+                }
+
+                const nuevoTomo = await client.query(
+                    'INSERT INTO tomos (obraId, numero) VALUES ($1, $2) RETURNING id',
+                    [obraId, donacion.tomo || 'Único']
+                );
+                tomoId = nuevoTomo.rows[0].id;
+            }
+
+            // Ejemplares automáticos, listos para prestar (estado 'disponible').
+            // numeroControl automático (C-000XXX) y numeroInventario único
+            // (DON-{donacion.id}-{i} por defecto, o el prefijo ingresado).
+            const prefijoBase = String(datos.prefijoInventario || '').trim() || `DON-${donacion.id}`;
+            for (let i = 1; i <= donacion.cantidad; i++) {
+                let candidato = `${prefijoBase}-${i}`;
+                let sufijo = i;
+                let existe = await client.query('SELECT 1 FROM ejemplares WHERE numeroInventario = $1', [candidato]);
+                while (existe.rows.length > 0) {
+                    sufijo += 1;
+                    candidato = `${prefijoBase}-${sufijo}`;
+                    existe = await client.query('SELECT 1 FROM ejemplares WHERE numeroInventario = $1', [candidato]);
+                }
+                const ejemplarRes = await client.query(
+                    `INSERT INTO ejemplares (tomoId, numeroControl, numeroInventario, tipoUbicacion, estado)
+                     VALUES ($1, 'TEMP', $2, 'deposito', 'disponible') RETURNING id`,
+                    [tomoId, candidato]
+                );
+                const nuevoId = ejemplarRes.rows[0].id;
+                const numeroControl = `C-${String(nuevoId).padStart(6, '0')}`;
+                await client.query('UPDATE ejemplares SET numeroControl = $1 WHERE id = $2', [numeroControl, nuevoId]);
+            }
+
+            await client.query(
+                `UPDATE donaciones SET estado = 'aprobada', obraIdCreada = $2, fechaAprobacion = now() WHERE id = $1`,
+                [donacionId, obraId]
+            );
+            await registrarAuditoria(
+                client, usuarioId, 'aprobar', 'donaciones', donacionId,
+                `Donación "${donacion.titulo}" aprobada e incorporada al catálogo (obra #${obraId}${obraReutilizada ? ' existente reutilizada' : ' creada'}; ${donacion.cantidad} ejemplar/es disponibles en depósito)`
+            );
+            return { obraId, obraReutilizada, ejemplaresCreados: donacion.cantidad };
+        });
+
+        return { success: true, ...resultado };
+    } catch (error) {
+        await registrarAuditoria(pool, usuarioId, 'aprobar', 'donaciones', Number.isInteger(donacionId) && donacionId > 0 ? donacionId : null, error.message, 'fallo');
+        console.error('Error al aprobar donación:', error);
+        throw error;
+    }
+}
+
+async function rechazarDonacion(id, motivo, usuarioId) {
+    const donacionId = Number(id);
+    try {
+        if (!Number.isInteger(donacionId) || donacionId <= 0) throw new Error('ID de donación inválido');
+        const motivoTexto = String(motivo || '').trim();
+        if (!motivoTexto) throw new Error('Debe indicar el motivo del rechazo de la donación');
+
+        const { rows } = await pool.query('SELECT * FROM donaciones WHERE id = $1', [donacionId]);
+        const donacion = rows[0];
+        if (!donacion) throw new Error('Donación no encontrada');
+        if (donacion.estado !== 'pendiente') {
+            throw new Error(`La donación ya fue ${donacion.estado === 'aprobada' ? 'aprobada' : 'rechazada'} previamente`);
+        }
+
+        await pool.query(`UPDATE donaciones SET estado = 'rechazada' WHERE id = $1`, [donacionId]);
+        await registrarAuditoria(pool, usuarioId, 'rechazar', 'donaciones', donacionId, `Donación "${donacion.titulo}" rechazada. Motivo: ${motivoTexto}`);
+        return true;
+    } catch (error) {
+        await registrarAuditoria(pool, usuarioId, 'rechazar', 'donaciones', Number.isInteger(donacionId) && donacionId > 0 ? donacionId : null, error.message, 'fallo');
+        console.error('Error al rechazar donación:', error);
+        throw error;
+    }
 }
 
 // ===== ESTADÍSTICAS =====
@@ -1405,6 +1988,58 @@ async function getEstadisticasMensuales(meses = 6) {
     prestamosPorMes.rows.forEach(r => { asegurar(r.mes).prestamos = parseInt(r.prestamos); asegurar(r.mes).devoluciones = parseInt(r.devoluciones || 0); });
 
     return Object.values(mapa).sort((a, b) => a.mes.localeCompare(b.mes));
+}
+
+// Reporte (Bloque 4): socios con deudas activas, es decir, préstamos vencidos
+// (estado 'vencido' o 'activo' con fechaDevolucionPrevista vencida) y/o
+// sanciones vigentes. Incluye cantidad de vencidos, títulos adeudados, días
+// máximos de mora y estado de la sanción vigente (si la hay).
+async function getSociosConDeudasActivas() {
+    const { rows } = await pool.query(`
+        SELECT s.id, s.nombre, s.apellido, s.dni, s.legajo,
+               s.tipoSocio as "tipoSocio", s.estado as "socioEstado",
+               COALESCE(v.cantidad, 0) as "cantidadPrestamosVencidos",
+               v.titulos as "titulosAdeudados",
+               COALESCE(v.maxDias, 0) as "diasMaximosMora",
+               sc.motivo as "sancionMotivo", sc.fechaFin as "sancionHasta"
+        FROM socios s
+        LEFT JOIN LATERAL (
+            SELECT COUNT(*) as cantidad,
+                   string_agg(DISTINCT COALESCE(o.titulo, '[Ejemplar eliminado]'), '; ') as titulos,
+                   MAX(FLOOR(EXTRACT(EPOCH FROM now() - p.fechaDevolucionPrevista) / 86400)::int) as maxDias
+            FROM prestamos p
+            LEFT JOIN ejemplares e ON p.ejemplarId = e.id
+            LEFT JOIN tomos t ON e.tomoId = t.id
+            LEFT JOIN obras o ON t.obraId = o.id
+            WHERE p.socioId = s.id
+              AND (p.estado = 'vencido' OR (p.estado = 'activo' AND p.fechaDevolucionPrevista < now()))
+            GROUP BY p.socioId
+        ) v ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT sc2.motivo, sc2.fechaFin
+            FROM sanciones sc2
+            WHERE sc2.socioId = s.id AND sc2.estado = 'vigente' AND sc2.fechaFin > now()
+            ORDER BY sc2.fechaFin DESC LIMIT 1
+        ) sc ON TRUE
+        WHERE COALESCE(v.cantidad, 0) > 0 OR sc.motivo IS NOT NULL
+        ORDER BY COALESCE(v.maxDias, 0) DESC, s.apellido ASC, s.nombre ASC
+    `);
+    return rows.map(r => ({ ...r, cantidadPrestamosVencidos: parseInt(r.cantidadPrestamosVencidos, 10) }));
+}
+
+// Reporte (Bloque 4): donaciones/donadores filtrable por fecha y estado, con
+// resumen de ejemplares donados y valor total acumulado del período.
+async function getDonadoresPorFecha(filters = {}) {
+    const donaciones = await getDonaciones(filters);
+    const resumen = donaciones.reduce((acc, d) => {
+        acc.totalDonaciones += 1;
+        acc.totalEjemplares += d.cantidad || 0;
+        const valor = d.valorLibro !== null && d.valorLibro !== undefined ? parseFloat(d.valorLibro) : 0;
+        acc.valorTotal += (Number.isNaN(valor) ? 0 : valor) * (d.cantidad || 0);
+        return acc;
+    }, { totalDonaciones: 0, totalEjemplares: 0, valorTotal: 0 });
+    resumen.valorTotal = Math.round(resumen.valorTotal * 100) / 100;
+    return { donaciones, resumen };
 }
 
 // ===== DATOS FICTICIOS DE DEMOSTRACIÓN =====
@@ -1598,12 +2233,16 @@ module.exports = {
     createEjemplar, getEjemplares, getEjemplarById, updateEjemplar,
     createSocio, getSocios, getSocioById, updateSocio, darDeBajaSocio,
     aplicarSancion, finalizarSancion, getSancionesBySocio, tieneSancionVigente,
+    getCantidadSancionesPrevias, calcularSancionEscalonada,
     createPrestamo, getPrestamos, getPrestamoById, devolverLibro, renovarPrestamo, actualizarPrestamosVencidos,
-    createReserva, getReservas, cancelarReserva, atenderReserva,
-    registrarIngreso, getIngresos,
+    calcularFechaDevolucionPrevista,
+    createReserva, getReservas, cancelarReserva, atenderReserva, actualizarReservasVencidas,
+    registrarIngreso, registrarSalidaIngreso, getIngresos,
     subirDocumento, getDocumentos, getDocumentoById, darDeBajaDocumento,
     getAuditoria,
     getStats, getPrestamosPorMes, getObrasPorCategoria, getSociosPorMes,
     getObrasMasPrestadas, getSociosConMasPrestamos, getEstadisticasMensuales,
+    getSociosConDeudasActivas, getDonadoresPorFecha,
+    createDonacion, getDonaciones, getDonacionById, aprobarDonacion, rechazarDonacion,
     insertSampleData,
 };

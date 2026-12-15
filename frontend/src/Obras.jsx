@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import {
   Plus, Search, Filter, BookOpen, User, Calendar,
   CheckCircle, AlertTriangle, Clock, Eye, Edit, Trash2,
-  Book, FileText, Circle, MapPin, Hash, Tag, Users, Zap, Menu, X
+  Book, FileText, Circle, MapPin, Hash, Tag, Users, Zap, Menu, X, Printer
 } from 'lucide-react';
 import './Obras.css';
+import './FichasCatalograficas.css';
 import Sidebar from './Sidebar.jsx';
 import { buscarLibroPorISBN } from './utils/openLibraryAPI.js';
 import { useData } from './context/DataContext.jsx';
@@ -22,8 +23,236 @@ const ROLES_PERSONA = [
 const OBRA_FORM_VACIO = {
   isbn: '', titulo: '', subtitulo: '', categoria: '', editorial: '',
   lugarPublicacion: '', anioPublicacion: '', edicion: '', idioma: '',
-  descripcion: '', cabecera: '', tomoNumero: 'Único'
+  descripcion: '', cabecera: '', tomoNumero: 'Único',
+  // Ampliación catalográfica (Bloque 2): datos para las fichas UTN-FRLP
+  numeroClasificacion: '', anchoCm: '', paginacion: '', serie: '',
+  temaPrincipal: '', palabrasClave: '', ubicacionEstanteria: ''
 };
+
+// ============================================================================
+// Fichas catalográficas — formato ficha bibliotecaria UTN-FRLP (Bloque 2)
+// Helpers puros + modal de vista previa e impresión.
+// ============================================================================
+
+const personasCompletasObra = (obra) => (obra.personas || [])
+  .map(p => `${p.nombre || ''} ${p.apellido || ''}`.trim())
+  .filter(Boolean);
+
+// "Apellido, Nombre" (o sólo el nombre si no hay apellido cargado).
+const textoInvertido = (p) => {
+  if (!p) return '';
+  const nombre = (p.nombre || '').trim();
+  const apellido = (p.apellido || '').trim();
+  return apellido ? `${apellido}, ${nombre}` : nombre;
+};
+
+// Signatura de la ficha: primeras 3 letras del apellido del primer autor en
+// mayúsculas, seguido del número de edición si está cargado (ej. "WEB" o "WEB 2").
+const signaturaFicha = (obra) => {
+  const lista = obra.personas || [];
+  const primero = lista.find(p => (p.apellido || '').trim()) || lista[0];
+  const base = primero && primero.apellido ? primero.apellido.trim().slice(0, 3).toUpperCase() : '';
+  const edicion = (obra.edicion || '').trim();
+  if (!edicion) return base;
+  return `${base}${base ? ' ' : ''}${edicion}`.trim();
+};
+
+// Trazado temático en mayúsculas: .-TEMA PRINCIPAL-PALABRAS CLAVE
+// (las palabras clave se aceptan separadas por coma, punto y coma o guion).
+const trazadoFicha = (obra) => {
+  const partes = [];
+  const tema = (obra.temaPrincipal || '').trim();
+  if (tema) partes.push(tema.toUpperCase());
+  String(obra.palabrasClave || '')
+    .split(/\s*[,;]\s*|\s+-\s+/)
+    .map(c => c.trim())
+    .filter(Boolean)
+    .forEach(c => partes.push(c.toUpperCase()));
+  return partes.length ? `.-${partes.join('-')}` : '';
+};
+
+// Cuerpo descriptivo estilo ISBD: "Título. -Autores. -Lugar: Editorial; Año.
+// -Paginación; Ancho cm.. -Serie. -ISBN: xxx", omitiendo cada segmento vacío.
+const descripcionIsbd = (obra) => {
+  const partes = [];
+  const titulo = [obra.titulo, obra.subtitulo]
+    .filter(s => (s || '').trim())
+    .join(' : ');
+  if (titulo.trim()) partes.push(`${titulo.trim()}.`);
+
+  const autores = personasCompletasObra(obra);
+  if (autores.length) partes.push(`-${autores.join('; ')}.`);
+
+  if (obra.lugarPublicacion || obra.editorial || obra.anioPublicacion) {
+    let seg = '-';
+    if (obra.lugarPublicacion) seg += `${obra.lugarPublicacion.trim()}: `;
+    if (obra.editorial) seg += obra.editorial.trim();
+    if (obra.anioPublicacion) seg += `${(obra.editorial || obra.lugarPublicacion) ? '; ' : ''}${obra.anioPublicacion}`;
+    partes.push(`${seg}.`);
+  }
+
+  const fisico = [];
+  if (obra.paginacion) fisico.push(obra.paginacion.trim());
+  if (obra.anchoCm) fisico.push(obra.anchoCm.trim());
+  if (fisico.length) partes.push(`-${fisico.join('; ')}..`);
+
+  if (obra.serie) partes.push(`-${obra.serie.trim()}.`);
+  if (obra.isbn) partes.push(`-ISBN: ${obra.isbn.trim()}`);
+
+  return partes.join(' ');
+};
+
+// Línea de inventario y ubicación:
+// "Inv.: {numeroInventario} {tomo} ej.{n}/{ubicacionEstanteria o Sala/Depósito}"
+const lineaInventarioFicha = (obra, tomo, ejemplar, indiceEnTomo) => {
+  const inv = (ejemplar && ejemplar.numeroInventario) || 's/n';
+  const tomoTxt = tomo && tomo.numero ? ` t.${tomo.numero}` : '';
+  const ejTxt = ` ej.${indiceEnTomo + 1}`;
+  const ubicacion = (obra.ubicacionEstanteria || '').trim()
+    || (ejemplar && ejemplar.tipoUbicacion === 'sala' ? 'Sala' : 'Depósito');
+  return `Inv.: ${inv}${tomoTxt}${ejTxt}/${ubicacion}`;
+};
+
+// Modal de vista previa de las 3 fichas catalográficas (título, autor y
+// marbetes de lomo/bolsillo) para el ejemplar seleccionado.
+function FichasModal({ obra, modo = 'obra', ejemplarInicialId, onClose }) {
+  const ejemplaresFlat = (obra.tomos || []).flatMap(t =>
+    (t.ejemplares || []).map(e => ({ ...e, tomo: t }))
+  );
+  // El ejemplar queda fijado por el botón que abrió el modal:
+  // nivel "ejemplar" viene predefinido; en nivel "obra" no se usa.
+  const selIdx = (() => {
+    const i = ejemplaresFlat.findIndex(e => String(e.id) === String(ejemplarInicialId));
+    return i >= 0 ? i : 0;
+  })();
+
+  const sel = ejemplaresFlat[selIdx] || null;
+  const idxEnTomo = sel && sel.tomo
+    ? (sel.tomo.ejemplares || []).findIndex(e => e.id === sel.id)
+    : 0;
+
+  const autorPrincipal = (obra.personas || [])[0] || null;
+  const sufEtAl = (obra.personas || []).length > 1 ? ' / [et. al.]' : '';
+  const categoria = (obra.categoria || '').toUpperCase();
+  const clasificacion = (obra.numeroClasificacion || '').toUpperCase();
+  const cutter = signaturaFicha(obra);
+  const descripcion = descripcionIsbd(obra);
+  const trazado = trazadoFicha(obra);
+  const tituloCompleto = [obra.titulo, obra.subtitulo]
+    .filter(s => (s || '').trim())
+    .join(' : ');
+  // Fichas de la Obra: al pie se lista TODA la existencia registrada de la
+  // obra (todos sus tomos y ejemplares, excluyendo los dados de baja),
+  // una línea por ejemplar, para que quede registro completo en la ficha.
+  const inventarioObraVacio = `Inv.: s/n /${(obra.ubicacionEstanteria || 'Depósito').trim()}`;
+  const lineasInventarioObra = ejemplaresFlat
+    .filter(e => e.estado !== 'baja')
+    .map(e => lineaInventarioFicha(
+      obra,
+      e.tomo,
+      e,
+      (e.tomo.ejemplares || []).findIndex(x => x.id === e.id)
+    ));
+
+  const tomoTxt = sel && sel.tomo && sel.tomo.numero ? `t.${sel.tomo.numero}` : '';
+  const ejemplarTxt = sel ? `ej.${idxEnTomo + 1}` : 'ej.-';
+
+  return (
+    <div
+      className="modal-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="fichas-modal-title"
+    >
+      <div className="modal-content fichas-modal-content" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 id="fichas-modal-title">
+            {modo === 'obra'
+              ? `Fichas de la obra — ${obra.titulo}`
+              : `Mini fichas del ejemplar ${sel ? sel.numeroInventario : ''} — ${obra.titulo}`}
+          </h3>
+          <button className="close-button" onClick={onClose} aria-label="Cerrar vista previa de fichas">×</button>
+        </div>
+        <div className="modal-body">
+          <div className="ficha-modal-controls no-print">
+            <button type="button" className="submit-button ficha-print-button" onClick={() => window.print()}>
+              <Printer size={16} /> Imprimir ahora
+            </button>
+          </div>
+
+          <div className="ficha-print-area">
+            {modo === 'obra' ? (
+              <>
+                {/* ===== Ficha 1 — Ficha de Título (12.5 cm × 7.5 cm) ===== */}
+                <div className="ficha-seccion-titulo">Ficha de título</div>
+                <div className="ficha">
+                  <div className="ficha-signatura">
+                    <div>{categoria}</div>
+                    <div>{clasificacion}</div>
+                    <div>{cutter}</div>
+                  </div>
+                  <div className="ficha-cuerpo">
+                    <div className="ficha-encabezamiento">
+                      <div>{tituloCompleto}</div>
+                      <div>-{textoInvertido(autorPrincipal)}{sufEtAl}</div>
+                    </div>
+                    <div className="ficha-descripcion">{descripcion}</div>
+                    {trazado && <div className="ficha-trazado">{trazado}</div>}
+                    <div className="ficha-inventario">
+                      {(lineasInventarioObra.length ? lineasInventarioObra : [inventarioObraVacio]).map((linea, i) => (
+                        <div key={i}>{linea}</div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* ===== Ficha 2 — Ficha de Autor (encabezamiento invertido) ===== */}
+                <div className="ficha-seccion-titulo">Ficha de autor</div>
+                <div className="ficha">
+                  <div className="ficha-signatura">
+                    <div>{categoria}</div>
+                    <div>{clasificacion}</div>
+                    <div>{cutter}</div>
+                  </div>
+                  <div className="ficha-cuerpo">
+                    <div className="ficha-encabezamiento">
+                      <div>-{textoInvertido(autorPrincipal)}{sufEtAl}</div>
+                      <div>{tituloCompleto}</div>
+                    </div>
+                    <div className="ficha-descripcion">{descripcion}</div>
+                    {trazado && <div className="ficha-trazado">{trazado}</div>}
+                    <div className="ficha-inventario">
+                      {(lineasInventarioObra.length ? lineasInventarioObra : [inventarioObraVacio]).map((linea, i) => (
+                        <div key={i}>{linea}</div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* ===== Mini fichas / marbetes del ejemplar (2 copias iguales) ===== */}
+                <div className="ficha-seccion-titulo">Mini fichas — lomo y bolsillo</div>
+                <div className="marbetes-fila">
+                  {[0, 1].map(n => (
+                    <div className="marbete" key={n}>
+                      <div>{categoria}</div>
+                      <div>{clasificacion}</div>
+                      <div>{cutter}</div>
+                      <div>{tomoTxt}</div>
+                      <div>{ejemplarTxt}</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Obras() {
   const { obras: obrasRaw, refreshObras } = useData();
@@ -38,11 +267,20 @@ export default function Obras() {
   const [showDetails, setShowDetails] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [obraToDelete, setObraToDelete] = useState(null);
+  const [motivoBaja, setMotivoBaja] = useState('');
+  const [ejemplarABajar, setEjemplarABajar] = useState(null);
+  const [motivoBajaEjemplar, setMotivoBajaEjemplar] = useState('');
   const [showEditModal, setShowEditModal] = useState(false);
   const [obraToEdit, setObraToEdit] = useState(null);
   const [editFormData, setEditFormData] = useState({});
   const [editPersonas, setEditPersonas] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
+  // Bloque 2: filtro por número de clasificación + modal de fichas
+  const [filterClasificacion, setFilterClasificacion] = useState('');
+  const [showFichasModal, setShowFichasModal] = useState(false);
+  const [fichaEjemplarSel, setFichaEjemplarSel] = useState(null);
+  // 'obra' = Ficha de Título + Ficha de Autor; 'ejemplar' = solo sus 2 mini fichas
+  const [fichasModo, setFichasModo] = useState('obra');
 
   const [formData, setFormData] = useState(OBRA_FORM_VACIO);
   const [personas, setPersonas] = useState([{ nombre: '', apellido: '', rol: 'autor' }]);
@@ -56,16 +294,23 @@ export default function Obras() {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
+        // Si el modal de baja de ejemplar está abierto, Escape sólo lo cierra
+        if (ejemplarABajar) {
+          setEjemplarABajar(null);
+          setMotivoBajaEjemplar('');
+          return;
+        }
         setShowDetails(false);
         setShowDeleteConfirm(false);
         setShowEditModal(false);
         setShowForm(false);
         setShowFilterDropdown(false);
+        setShowFichasModal(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [ejemplarABajar]);
 
   const getEstadoColor = (estado) => {
     switch (estado) {
@@ -149,7 +394,7 @@ export default function Obras() {
       }
 
       await window.electronAPI.createObra({
-        isbn: formData.isbn,
+        isbn: formData.isbn.trim() || null,
         titulo: formData.titulo,
         subtitulo: formData.subtitulo || null,
         categoria: formData.categoria || null,
@@ -160,6 +405,14 @@ export default function Obras() {
         idioma: formData.idioma || null,
         descripcion: formData.descripcion || null,
         cabecera: formData.cabecera || null,
+        // Ampliación catalográfica (Bloque 2)
+        numeroClasificacion: formData.numeroClasificacion || null,
+        anchoCm: formData.anchoCm || null,
+        paginacion: formData.paginacion || null,
+        serie: formData.serie || null,
+        temaPrincipal: formData.temaPrincipal || null,
+        palabrasClave: formData.palabrasClave || null,
+        ubicacionEstanteria: formData.ubicacionEstanteria || null,
         personas: personasValidas,
         tomo: { numero: formData.tomoNumero || 'Único' }
       });
@@ -176,23 +429,30 @@ export default function Obras() {
 
   const handleEliminar = (obraId) => {
     setObraToDelete(obraId);
+    setMotivoBaja('');
     setShowDeleteConfirm(true);
   };
 
   const confirmDelete = async () => {
+    if (!motivoBaja.trim()) {
+      await showWarning({ message: 'Falta el motivo', detail: 'Para dar de baja la obra tenés que indicar el motivo.' });
+      return;
+    }
     if (obraToDelete) {
       try {
-        await window.electronAPI.darDeBajaObra(obraToDelete);
+        await window.electronAPI.darDeBajaObra(obraToDelete, motivoBaja.trim());
         refreshObras();
       } catch (error) {
         console.error('Error al dar de baja obra:', error);
         await showError({ message: 'No se pudo dar de baja la obra', detail: error.message });
+        return;
       }
       setObraToDelete(null);
     }
+    setMotivoBaja('');
     setShowDeleteConfirm(false);
   };
-  const cancelDelete = () => { setObraToDelete(null); setShowDeleteConfirm(false); };
+  const cancelDelete = () => { setObraToDelete(null); setMotivoBaja(''); setShowDeleteConfirm(false); };
 
   const handleEditClick = async (obra) => {
     try {
@@ -205,7 +465,12 @@ export default function Obras() {
         titulo: data.titulo, subtitulo: data.subtitulo || '', categoria: data.categoria || '',
         editorial: data.editorial || '', lugarPublicacion: data.lugarPublicacion || '',
         anioPublicacion: data.anioPublicacion || '', edicion: data.edicion || '',
-        idioma: data.idioma || '', descripcion: data.descripcion || '', cabecera: data.cabecera || ''
+        idioma: data.idioma || '', descripcion: data.descripcion || '', cabecera: data.cabecera || '',
+        // Ampliación catalográfica (Bloque 2)
+        numeroClasificacion: data.numeroClasificacion || '', anchoCm: data.anchoCm || '',
+        paginacion: data.paginacion || '', serie: data.serie || '',
+        temaPrincipal: data.temaPrincipal || '', palabrasClave: data.palabrasClave || '',
+        ubicacionEstanteria: data.ubicacionEstanteria || ''
       });
       setEditPersonas(
         data.personas && data.personas.length > 0
@@ -240,6 +505,14 @@ export default function Obras() {
           idioma: editFormData.idioma || null,
           descripcion: editFormData.descripcion || null,
           cabecera: editFormData.cabecera || null,
+          // Ampliación catalográfica (Bloque 2)
+          numeroClasificacion: editFormData.numeroClasificacion || null,
+          anchoCm: editFormData.anchoCm || null,
+          paginacion: editFormData.paginacion || null,
+          serie: editFormData.serie || null,
+          temaPrincipal: editFormData.temaPrincipal || null,
+          palabrasClave: editFormData.palabrasClave || null,
+          ubicacionEstanteria: editFormData.ubicacionEstanteria || null,
           personas: personasValidas.length > 0 ? personasValidas : undefined
         });
         refreshObras();
@@ -296,13 +569,42 @@ export default function Obras() {
     }
   };
 
-  const handleCambiarEstadoEjemplar = async (ejemplarId, nuevoEstado) => {
+  const handleCambiarEstadoEjemplar = (ejemplar, nuevoEstado) => {
+    if (nuevoEstado === 'baja') {
+      // La baja de ejemplar exige motivo: se abre el modal y el <select>
+      // controlado vuelve a mostrar el estado anterior sin llamar a la API.
+      setEjemplarABajar(ejemplar);
+      setMotivoBajaEjemplar('');
+      return;
+    }
+    cambiarEstadoEjemplarApi(ejemplar.id, nuevoEstado);
+  };
+
+  const cambiarEstadoEjemplarApi = async (ejemplarId, nuevoEstado) => {
     try {
       await window.electronAPI.updateEjemplar(ejemplarId, { estado: nuevoEstado });
       await recargarDetalle();
     } catch (error) {
       console.error('Error al actualizar ejemplar:', error);
       await showError({ message: 'No se pudo actualizar el ejemplar', detail: error.message });
+    }
+  };
+
+  const cancelarBajaEjemplar = () => { setEjemplarABajar(null); setMotivoBajaEjemplar(''); };
+
+  const confirmarBajaEjemplar = async () => {
+    if (!motivoBajaEjemplar.trim()) {
+      await showWarning({ message: 'Falta el motivo', detail: 'Para dar de baja el ejemplar tenés que indicar el motivo.' });
+      return;
+    }
+    try {
+      await window.electronAPI.updateEjemplar(ejemplarABajar.id, { estado: 'baja', motivoBaja: motivoBajaEjemplar.trim() });
+      setEjemplarABajar(null);
+      setMotivoBajaEjemplar('');
+      await recargarDetalle();
+    } catch (error) {
+      console.error('Error al dar de baja el ejemplar:', error);
+      await showError({ message: 'No se pudo dar de baja el ejemplar', detail: error.message });
     }
   };
 
@@ -338,10 +640,30 @@ export default function Obras() {
     const matchesSearch = searchTerm === '' ||
       obra.titulo.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (obra.isbn || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (obra.numeroClasificacion || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (obra.autoresTexto || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesFilter = filterCategoria === 'todas' || obra.categoria === filterCategoria;
-    return matchesSearch && matchesFilter;
+    // Filtro específico por número de clasificación (búsqueda parcial)
+    const matchesClasificacion = filterClasificacion.trim() === '' ||
+      (obra.numeroClasificacion || '').toLowerCase().includes(filterClasificacion.trim().toLowerCase());
+    return matchesSearch && matchesFilter && matchesClasificacion;
   });
+
+  // Contador del filtro activo: obras + ejemplares asociados
+  const ejemplaresFiltrados = filteredObras.reduce((sum, o) => sum + (o.cantidadEjemplares || 0), 0);
+
+  // Impresión a nivel Obra: sólo Ficha de Título + Ficha de Autor
+  const abrirFichasObra = () => {
+    setFichasModo('obra');
+    setFichaEjemplarSel(null);
+    setShowFichasModal(true);
+  };
+  // Impresión a nivel Ejemplar: sólo sus 2 mini fichas (marbetes)
+  const abrirFichasEjemplar = (ejemplarId) => {
+    setFichasModo('ejemplar');
+    setFichaEjemplarSel(ejemplarId);
+    setShowFichasModal(true);
+  };
 
   const stats = {
     total: obras.length,
@@ -402,8 +724,8 @@ export default function Obras() {
             <form onSubmit={handleSubmit} className="libro-form">
               <div className="form-row">
                 <div className="form-group">
-                  <label htmlFor="isbn">ISBN <span style={{ color: "#ef4444" }}>*</span></label>
-                  <input type="text" id="isbn" name="isbn" value={formData.isbn} onChange={handleInputChange} onClick={handleInputClick} required />
+                  <label htmlFor="isbn">ISBN (opcional)</label>
+                  <input type="text" id="isbn" name="isbn" value={formData.isbn} onChange={handleInputChange} onClick={handleInputClick} placeholder="Ej: 978-84-..." />
                 </div>
                 <div className="form-group">
                   <label htmlFor="titulo">Título <span style={{ color: "#ef4444" }}>*</span></label>
@@ -492,6 +814,41 @@ export default function Obras() {
                 </div>
               </div>
 
+              {/* Ampliación catalográfica (Bloque 2): datos para las fichas UTN-FRLP */}
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="numeroClasificacion">N° de clasificación</label>
+                  <input type="text" id="numeroClasificacion" name="numeroClasificacion" value={formData.numeroClasificacion} onChange={handleInputChange} onClick={handleInputClick} placeholder="Ej: 621.317-111" />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="anchoCm">Ancho/altura del libro</label>
+                  <input type="text" id="anchoCm" name="anchoCm" value={formData.anchoCm} onChange={handleInputChange} onClick={handleInputClick} placeholder="Ej: 25 cm" />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="paginacion">Paginación</label>
+                  <input type="text" id="paginacion" name="paginacion" value={formData.paginacion} onChange={handleInputChange} onClick={handleInputClick} placeholder="Ej: 320 p. / pag. varia" />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="ubicacionEstanteria">Clasif. alfanumérica / estantería</label>
+                  <input type="text" id="ubicacionEstanteria" name="ubicacionEstanteria" value={formData.ubicacionEstanteria} onChange={handleInputChange} onClick={handleInputClick} placeholder="Ej: ETRICA h-4" />
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="serie">Serie / Colección</label>
+                  <input type="text" id="serie" name="serie" value={formData.serie} onChange={handleInputChange} onClick={handleInputClick} placeholder="Ej: Principles and applications in engineering" />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="temaPrincipal">Tema principal</label>
+                  <input type="text" id="temaPrincipal" name="temaPrincipal" value={formData.temaPrincipal} onChange={handleInputChange} onClick={handleInputClick} placeholder="Ej: ELECTRICIDAD" />
+                </div>
+                <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                  <label htmlFor="palabrasClave">Palabras clave</label>
+                  <input type="text" id="palabrasClave" name="palabrasClave" value={formData.palabrasClave} onChange={handleInputChange} onClick={handleInputClick} placeholder="Separadas por coma o guion. Ej: MEDICIONES, INSTRUMENTACIÓN" />
+                </div>
+              </div>
+
               <div className="form-row">
                 <div className="form-group" style={{ gridColumn: '1 / -1' }}>
                   <label htmlFor="descripcion">Descripción</label>
@@ -531,6 +888,7 @@ export default function Obras() {
               aria-label="Buscar por título, ISBN o autor"
             />
           </div>
+          {/* Filtro por Especialidad / Categoría */}
           <div className="filter-box custom-dropdown">
             <Filter size={16} />
             <button 
@@ -539,15 +897,15 @@ export default function Obras() {
               onClick={() => setShowFilterDropdown(!showFilterDropdown)}
               aria-expanded={showFilterDropdown}
               aria-haspopup="listbox"
-              aria-label="Filtrar por categoría"
+              aria-label="Filtrar por especialidad o categoría"
             >
-              {filterCategoria === 'todas' ? 'Todas las categorías' : filterCategoria}
+              {filterCategoria === 'todas' ? 'Especialidad / Categoría' : filterCategoria}
               <span className="dropdown-arrow" aria-hidden="true">▼</span>
             </button>
             {showFilterDropdown && (
               <div className="dropdown-menu" role="listbox">
                 <div className={`dropdown-item ${filterCategoria === 'todas' ? 'active' : ''}`} onClick={() => { setFilterCategoria('todas'); setShowFilterDropdown(false); }} role="option" aria-selected={filterCategoria === 'todas'}>
-                  Todas las categorías
+                  Especialidad / Categoría (todas)
                 </div>
                 {categoriasDisponibles.map(cat => (
                   <div key={cat} className={`dropdown-item ${filterCategoria === cat ? 'active' : ''}`} onClick={() => { setFilterCategoria(cat); setShowFilterDropdown(false); }} role="option" aria-selected={filterCategoria === cat}>
@@ -558,12 +916,25 @@ export default function Obras() {
             )}
             {showFilterDropdown && <div className="dropdown-backdrop" onClick={() => setShowFilterDropdown(false)} />}
           </div>
+          {/* Búsqueda específica por número de clasificación */}
+          <div className="search-box">
+            <Hash size={16} />
+            <input
+              type="text"
+              placeholder="N° de clasificación (ej. 621.317-111)"
+              value={filterClasificacion}
+              onChange={(e) => setFilterClasificacion(e.target.value)}
+              aria-label="Buscar por número de clasificación"
+            />
+          </div>
         </div>
 
         <section className="table-section">
           <div className="table-header">
             <h3>Catálogo de Obras</h3>
-            <span className="count">{filteredObras.length} obras</span>
+            <span className="count">
+              Mostrando {filteredObras.length} {filteredObras.length === 1 ? 'obra' : 'obras'} · {ejemplaresFiltrados} {ejemplaresFiltrados === 1 ? 'ejemplar' : 'ejemplares'} asociados
+            </span>
           </div>
           <div className="table-container">
             <table className="libros-table">
@@ -638,7 +1009,18 @@ export default function Obras() {
             <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '640px' }}>
               <div className="modal-header">
                 <h3 id="modal-title-detalle">{selectedObra.titulo}</h3>
-                <button className="close-button" onClick={() => setShowDetails(false)} aria-label="Cerrar ventana de detalles">×</button>
+                <div className="fichas-actions">
+                  <button
+                    type="button"
+                    className="add-autor-btn"
+                    onClick={abrirFichasObra}
+                    title="Imprimir Ficha de Título y Ficha de Autor de la obra"
+                    aria-label={`Imprimir fichas de la obra ${selectedObra.titulo}`}
+                  >
+                    <Printer size={14} /> Imprimir Fichas de Obra
+                  </button>
+                  <button className="close-button" onClick={() => setShowDetails(false)} aria-label="Cerrar ventana de detalles">×</button>
+                </div>
               </div>
               <div className="modal-body">
                 <div className="detail-row"><span className="label">ISBN:</span><span className="value">{selectedObra.isbn}</span></div>
@@ -672,7 +1054,8 @@ export default function Obras() {
                       <h4>{tomo.numero}</h4>
                       {(tomo.ejemplares || []).length === 0 && <p style={{ fontSize: '0.85rem', opacity: 0.7 }}>Sin ejemplares cargados todavía.</p>}
                       {(tomo.ejemplares || []).map(ej => (
-                        <div className="ejemplar-row" key={ej.id}>
+                        <div key={ej.id}>
+                        <div className="ejemplar-row">
                           <span>
                             {ej.numeroInventario} <span style={{ opacity: 0.6 }}>({ej.numeroControl})</span> {ej.ubicacion ? `· ${ej.ubicacion}` : ''}
                             <span className={`badge-ubicacion ${ej.tipoUbicacion === 'sala' ? 'badge-sala' : 'badge-deposito'}`}>
@@ -680,6 +1063,15 @@ export default function Obras() {
                             </span>
                           </span>
                           <span style={{ display: 'flex', gap: '0.4rem' }}>
+                            <button
+                              type="button"
+                              className="action-btn view"
+                              onClick={() => abrirFichasEjemplar(ej.id)}
+                              title="Imprimir mini fichas"
+                              aria-label={`Imprimir mini fichas del ejemplar ${ej.numeroInventario}`}
+                            >
+                              <Printer size={14} />
+                            </button>
                             <select
                               className="ejemplar-estado-select"
                               value={ej.tipoUbicacion || 'deposito'}
@@ -692,7 +1084,7 @@ export default function Obras() {
                             <select
                               className="ejemplar-estado-select"
                               value={ej.estado}
-                              onChange={(e) => handleCambiarEstadoEjemplar(ej.id, e.target.value)}
+                              onChange={(e) => handleCambiarEstadoEjemplar(ej, e.target.value)}
                               style={{ borderColor: getEstadoColor(ej.estado) }}
                               aria-label={`Estado del ejemplar ${ej.numeroInventario}`}
                             >
@@ -704,6 +1096,12 @@ export default function Obras() {
                               <option value="baja">Baja</option>
                             </select>
                           </span>
+                        </div>
+                        {ej.estado === 'baja' && ej.motivoBaja && (
+                          <div style={{ fontSize: '0.78rem', color: '#f87171', margin: '0.1rem 0 0.4rem 1.4rem' }}>
+                            Motivo de baja: {ej.motivoBaja}
+                          </div>
+                        )}
                         </div>
                       ))}
                     </div>
@@ -762,11 +1160,62 @@ export default function Obras() {
                 <div className="confirm-message">
                   <AlertTriangle size={24} color="#ef4444" />
                   <p>¿Dar de baja esta obra?</p>
-                  <p className="confirm-warning">Se bloquea si tiene préstamos activos o reservas pendientes. No se puede deshacer desde acá.</p>
+                  <p className="confirm-warning">Se bloquea si tiene préstamos activos o reservas pendientes. Sus ejemplares disponibles pasarán a estado "baja". No se puede deshacer desde acá.</p>
+                </div>
+                <div className="form-group" style={{ marginTop: '0.75rem', textAlign: 'left' }}>
+                  <label htmlFor="motivo-baja">Motivo de la baja <span style={{ color: "#ef4444" }}>*</span></label>
+                  <textarea
+                    id="motivo-baja"
+                    value={motivoBaja}
+                    onChange={(e) => setMotivoBaja(e.target.value)}
+                    rows="3"
+                    placeholder="Ej: ejemplar extraviado, edición descatalogada, decisión de la colección..."
+                    required
+                  />
                 </div>
                 <div className="confirm-actions">
                   <button className="confirm-btn cancel" onClick={cancelDelete}>Cancelar</button>
                   <button className="confirm-btn delete" onClick={confirmDelete}>Dar de baja</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de baja de ejemplar */}
+        {ejemplarABajar && (
+          <div
+            className="modal-overlay"
+            onClick={cancelarBajaEjemplar}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="motivo-baja-ejemplar-title"
+          >
+            <div className="modal-content confirm-modal" onClick={e => e.stopPropagation()}>
+              <div className="modal-header">
+                <h3 id="motivo-baja-ejemplar-title">Baja de ejemplar</h3>
+                <button className="close-button" onClick={cancelarBajaEjemplar} aria-label="Cerrar modal de baja de ejemplar">×</button>
+              </div>
+              <div className="modal-body">
+                <div className="confirm-message">
+                  <AlertTriangle size={24} color="#ef4444" />
+                  <p>¿Dar de baja el ejemplar <strong>{ejemplarABajar.numeroInventario}</strong>?</p>
+                  <p className="confirm-warning">El cambio queda registrado en la auditoría con el motivo que indiques.</p>
+                </div>
+                <div className="form-group" style={{ marginTop: '0.75rem', textAlign: 'left' }}>
+                  <label htmlFor="motivo-baja-ejemplar">Motivo de baja del ejemplar <span style={{ color: "#ef4444" }}>*</span></label>
+                  <textarea
+                    id="motivo-baja-ejemplar"
+                    value={motivoBajaEjemplar}
+                    onChange={(e) => setMotivoBajaEjemplar(e.target.value)}
+                    rows="3"
+                    placeholder='Ej: "Deterioro irreparable", "Extravío", "Obsolescencia"'
+                    required
+                  />
+                </div>
+                <div className="confirm-actions">
+                  <button className="confirm-btn cancel" onClick={cancelarBajaEjemplar}>Cancelar</button>
+                  <button className="confirm-btn delete" onClick={confirmarBajaEjemplar}>Dar de baja</button>
                 </div>
               </div>
             </div>
@@ -873,6 +1322,41 @@ export default function Obras() {
                     </div>
                   </div>
 
+                  {/* Ampliación catalográfica (Bloque 2): datos para las fichas UTN-FRLP */}
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="edit-numeroClasificacion">N° de clasificación</label>
+                      <input type="text" id="edit-numeroClasificacion" name="numeroClasificacion" value={editFormData.numeroClasificacion} onChange={handleEditInputChange} onClick={handleEditInputClick} placeholder="Ej: 621.317-111" />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="edit-anchoCm">Ancho/altura del libro</label>
+                      <input type="text" id="edit-anchoCm" name="anchoCm" value={editFormData.anchoCm} onChange={handleEditInputChange} onClick={handleEditInputClick} placeholder="Ej: 25 cm" />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="edit-paginacion">Paginación</label>
+                      <input type="text" id="edit-paginacion" name="paginacion" value={editFormData.paginacion} onChange={handleEditInputChange} onClick={handleEditInputClick} placeholder="Ej: 320 p. / pag. varia" />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="edit-ubicacionEstanteria">Clasif. alfanumérica / estantería</label>
+                      <input type="text" id="edit-ubicacionEstanteria" name="ubicacionEstanteria" value={editFormData.ubicacionEstanteria} onChange={handleEditInputChange} onClick={handleEditInputClick} placeholder="Ej: ETRICA h-4" />
+                    </div>
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="edit-serie">Serie / Colección</label>
+                      <input type="text" id="edit-serie" name="serie" value={editFormData.serie} onChange={handleEditInputChange} onClick={handleEditInputClick} />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="edit-temaPrincipal">Tema principal</label>
+                      <input type="text" id="edit-temaPrincipal" name="temaPrincipal" value={editFormData.temaPrincipal} onChange={handleEditInputChange} onClick={handleEditInputClick} placeholder="Ej: ELECTRICIDAD" />
+                    </div>
+                    <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                      <label htmlFor="edit-palabrasClave">Palabras clave</label>
+                      <input type="text" id="edit-palabrasClave" name="palabrasClave" value={editFormData.palabrasClave} onChange={handleEditInputChange} onClick={handleEditInputClick} placeholder="Separadas por coma o guion" />
+                    </div>
+                  </div>
+
                   <div className="form-row">
                     <div className="form-group" style={{ gridColumn: '1 / -1' }}>
                       <label htmlFor="edit-descripcion">Descripción</label>
@@ -888,6 +1372,17 @@ export default function Obras() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* Modal de vista previa / impresión de las 3 fichas catalográficas */}
+        {showFichasModal && selectedObra && (
+          <FichasModal
+            key={`${selectedObra.id}-${fichasModo}-${fichaEjemplarSel || 'sin'}`}
+            obra={selectedObra}
+            modo={fichasModo}
+            ejemplarInicialId={fichaEjemplarSel}
+            onClose={() => { setShowFichasModal(false); setFichaEjemplarSel(null); }}
+          />
         )}
       </main>
     </>

@@ -14,6 +14,7 @@ import Documentos from './Documentos.jsx';
 import Ingresos from './Ingresos.jsx';
 import Auditoria from './Auditoria.jsx';
 import Reportes from './Reportes.jsx';
+import Donaciones from './Donaciones.jsx';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 
 import { DataProvider } from './context/DataContext.jsx';
@@ -36,6 +37,7 @@ createRoot(document.getElementById('root')).render(
           <Route path="/ingresos" element={<ProtectedRoute><Ingresos /></ProtectedRoute>} />
           <Route path="/auditoria" element={<AdminRoute><Auditoria /></AdminRoute>} />
           <Route path="/reportes" element={<ProtectedRoute><Reportes /></ProtectedRoute>} />
+          <Route path="/donaciones" element={<ProtectedRoute><Donaciones /></ProtectedRoute>} />
         </Routes>
       </HashRouter>
     </DataProvider>

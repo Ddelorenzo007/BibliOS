@@ -32,7 +32,8 @@ router.put('/obras/:id', wrap(async (req, res) => {
 }));
 
 router.post('/obras/:id/baja', wrap(async (req, res) => {
-    res.json({ success: await db.darDeBajaObra(req.params.id, req.usuario.id) });
+    // El motivo de baja es obligatorio (lo valida darDeBajaObra)
+    res.json({ success: await db.darDeBajaObra(req.params.id, req.usuario.id, req.body && req.body.motivoBaja) });
 }));
 
 // ----- Tomos -----

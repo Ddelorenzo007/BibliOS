@@ -103,7 +103,7 @@ window.electronAPI = {
     getObras: (filters = {}) => get(`/obras${toQueryString(filters)}`),
     getObraById: (id) => get(`/obras/${id}`),
     updateObra: (id, updates) => put(`/obras/${id}`, updates),
-    darDeBajaObra: (id) => post(`/obras/${id}/baja`),
+    darDeBajaObra: (id, motivoBaja) => post(`/obras/${id}/baja`, { motivoBaja }),
 
     // ===== TOMOS =====
     createTomo: (tomoData) => post('/tomos', tomoData),
@@ -144,6 +144,7 @@ window.electronAPI = {
     // ===== INGRESOS A SALA =====
     registrarIngreso: (ingresoData) => post('/ingresos', ingresoData),
     getIngresos: (filters = {}) => get(`/ingresos${toQueryString(filters)}`),
+    registrarSalidaIngreso: (id) => post(`/ingresos/${id}/salida`),
 
     // ===== DOCUMENTACIÓN INSTITUCIONAL =====
     subirDocumento: (docData) => post('/documentos', docData),
@@ -189,6 +190,12 @@ window.electronAPI = {
     },
 
 
+    // ===== DONACIONES (Bloque 4) =====
+    getDonaciones: (filters = {}) => get(`/donaciones${toQueryString(filters)}`),
+    createDonacion: (donacionData) => post('/donaciones', donacionData),
+    aprobarDonacion: (id, datosCatalogo = {}) => post(`/donaciones/${id}/aprobar`, datosCatalogo),
+    rechazarDonacion: (id, motivo) => post(`/donaciones/${id}/rechazar`, { motivo }),
+
     // ===== AUDITORÍA =====
     getAuditoria: (filters = {}) => get(`/auditoria${toQueryString(filters)}`),
 
@@ -205,6 +212,8 @@ window.electronAPI = {
     getObrasMasPrestadas: (limit = 10) => get(`/reportes/obras-mas-prestadas${toQueryString({ limit })}`),
     getSociosConMasPrestamos: (limit = 10) => get(`/reportes/socios-mas-prestamos${toQueryString({ limit })}`),
     getEstadisticasMensuales: (meses = 6) => get(`/reportes/estadisticas-mensuales${toQueryString({ meses })}`),
+    getSociosDeudasActivas: () => get('/reportes/socios-deudas-activas'),
+    getDonadores: (filters = {}) => get(`/reportes/donadores${toQueryString(filters)}`),
 
     // ===== SISTEMA ACADÉMICO =====
     buscarEnSistemaAcademico: (dni) => get(`/academico/buscar/${dni}`),

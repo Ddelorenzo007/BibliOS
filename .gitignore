@@ -31,3 +31,4 @@ server/uploads/*
 .idea/
 .DS_Store
 Thumbs.db
+.clinerules

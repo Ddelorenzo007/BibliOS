@@ -34,6 +34,13 @@ router.post('/ingresos', wrap(async (req, res) => {
 router.get('/ingresos', wrap(async (req, res) => {
     res.json(await db.getIngresos(req.query));
 }));
+router.post('/ingresos/:id/salida', wrap(async (req, res) => {
+    const ingresoId = Number(req.params.id);
+    if (!Number.isInteger(ingresoId) || ingresoId <= 0) {
+        return res.status(400).json({ error: 'ID de ingreso inválido' });
+    }
+    res.json({ success: await db.registrarSalidaIngreso(ingresoId, req.usuario.id) });
+}));
 
 // ----- Documentación institucional -----
 
@@ -87,6 +94,28 @@ router.post('/documentos/:id/baja', wrap(async (req, res) => {
     res.json({ success: await db.darDeBajaDocumento(req.params.id, req.usuario.id) });
 }));
 
+// ----- Donaciones (Bloque 4) -----
+router.get('/donaciones', wrap(async (req, res) => {
+    res.json(await db.getDonaciones(req.query));
+}));
+router.post('/donaciones', wrap(async (req, res) => {
+    res.json(await db.createDonacion({ ...req.body, usuarioId: req.usuario.id }));
+}));
+router.post('/donaciones/:id/aprobar', wrap(async (req, res) => {
+    const donacionId = Number(req.params.id);
+    if (!Number.isInteger(donacionId) || donacionId <= 0) {
+        return res.status(400).json({ error: 'ID de donación inválido' });
+    }
+    res.json(await db.aprobarDonacion(donacionId, req.body || {}, req.usuario.id));
+}));
+router.post('/donaciones/:id/rechazar', wrap(async (req, res) => {
+    const donacionId = Number(req.params.id);
+    if (!Number.isInteger(donacionId) || donacionId <= 0) {
+        return res.status(400).json({ error: 'ID de donación inválido' });
+    }
+    res.json({ success: await db.rechazarDonacion(donacionId, req.body?.motivo, req.usuario.id) });
+}));
+
 // ----- Auditoría (solo administradores) -----
 router.get('/auditoria', requireAdmin, wrap(async (req, res) => {
     res.json(await db.getAuditoria(req.query));
@@ -128,6 +157,12 @@ router.get('/reportes/socios-mas-prestamos', wrap(async (req, res) => {
 }));
 router.get('/reportes/estadisticas-mensuales', wrap(async (req, res) => {
     res.json(await db.getEstadisticasMensuales(req.query.meses ? parseInt(req.query.meses) : 6));
+}));
+router.get('/reportes/socios-deudas-activas', wrap(async (req, res) => {
+    res.json(await db.getSociosConDeudasActivas());
+}));
+router.get('/reportes/donadores', wrap(async (req, res) => {
+    res.json(await db.getDonadoresPorFecha(req.query));
 }));
 
 // ----- Datos ficticios de demostración (solo administradores) -----

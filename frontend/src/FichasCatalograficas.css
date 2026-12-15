@@ -1,0 +1,264 @@
+/* ============================================================================
+   Fichas catalográficas (Bloque 2) — formato ficha bibliotecaria UTN-FRLP
+   Importado desde Obras.jsx. Contiene:
+     1. Estilos del modal de vista previa (sobre el tema oscuro de la app).
+     2. Estilos del bloque imprimible (.ficha-print-area): fondo blanco,
+        tipografía monoespaciada serifada (Courier New / Liberation Mono) y
+        bordes limpios listos para recortar.
+     3. Reglas @media print: al imprimir se ocultan sidebar, botones y
+        fondos oscuros, y sólo se imprime el área de fichas.
+   ============================================================================ */
+
+/* ---------- Modal de vista previa ---------- */
+.fichas-modal-content {
+  max-width: 900px !important;
+  width: 96%;
+}
+
+.ficha-modal-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.ficha-modal-controls label {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ficha-modal-controls select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background-color: var(--input-bg);
+  color: var(--input-text);
+  font-size: 0.85rem;
+  min-width: 220px;
+}
+
+.ficha-modal-controls select option {
+  background-color: var(--input-bg);
+  color: var(--input-text);
+}
+
+.ficha-print-button {
+  margin-left: auto;
+}
+
+/* ---------- Área imprimible (siempre fondo blanco, como el papel) ---------- */
+.ficha-print-area {
+  background: #ffffff;
+  color: #000000;
+  font-family: 'Courier New', 'Liberation Mono', Courier, monospace;
+  padding: 1.25rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+}
+
+.ficha-seccion-titulo {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #555555;
+  margin: 1rem 0 0.5rem 0;
+}
+
+.ficha-seccion-titulo:first-child {
+  margin-top: 0;
+}
+
+/* ---------- Ficha de título / ficha de autor (12.5 cm × 7.5 cm) ---------- */
+.ficha {
+  width: 12.5cm;
+  height: 7.5cm;
+  max-width: 100%;
+  border: 1px solid #000000;
+  background: #ffffff;
+  color: #000000;
+  display: flex;
+  box-sizing: border-box;
+  overflow: hidden;
+  margin: 0 auto 1rem auto;
+  font-size: 10px;
+  line-height: 1.35;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* Margen superior izquierdo: signatura (categoría / clasificación / cutter) */
+.ficha-signatura {
+  width: 2.4cm;
+  flex-shrink: 0;
+  border-right: 1px solid #000000;
+  padding: 3mm 2mm;
+  display: flex;
+  flex-direction: column;
+  gap: 3mm;
+  text-transform: uppercase;
+  font-weight: 700;
+  word-break: break-word;
+  overflow: hidden;
+}
+
+.ficha-cuerpo {
+  flex: 1;
+  min-width: 0;
+  padding: 3mm 4mm;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ficha-encabezamiento {
+  font-weight: 700;
+  margin-bottom: 2mm;
+}
+
+.ficha-descripcion {
+  margin-bottom: 2mm;
+}
+
+.ficha-trazado {
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 2mm;
+}
+
+.ficha-inventario {
+  margin-top: auto;
+  border-top: 1px dotted #000000;
+  padding-top: 1.5mm;
+}
+
+/* Fichas de la obra: una línea por ejemplar al pie (inventario completo) */
+.ficha-inventario div + div {
+  margin-top: 0.4mm;
+}
+
+/* ---------- Ficha 3: mini fichas / marbetes de lomo y bolsillo ---------- */
+.marbetes-fila {
+  display: flex;
+  gap: 0.5cm;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.marbete {
+  width: 6cm;
+  height: 4cm;
+  border: 1px dashed #000000;
+  background: #ffffff;
+  color: #000000;
+  padding: 3mm;
+  box-sizing: border-box;
+  font-size: 10px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-transform: uppercase;
+  word-break: break-word;
+  overflow: hidden;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* ---------- Botón "Imprimir Fichas" en el detalle de la obra ---------- */
+.fichas-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* ============================================================================
+   IMPRESIÓN: sólo las fichas, sobre fondo blanco y letra monoespaciada.
+   ============================================================================ */
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+  }
+
+  /* Ocultar toda la interfaz y dejar visible sólo el bloque de fichas */
+  body * {
+    visibility: hidden;
+  }
+
+  .ficha-print-area,
+  .ficha-print-area * {
+    visibility: visible;
+  }
+
+  .ficha-print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: #ffffff !important;
+  }
+
+  /* Sidebar, botones y cabeceras: fuera por completo */
+  .sidebar,
+  .mobile-menu-toggle,
+  .libros-header,
+  .stats-grid,
+  .form-section,
+  .filters-section,
+  .table-section,
+  .ficha-modal-controls,
+  .ficha-seccion-titulo,
+  .modal-header,
+  .close-button,
+  .no-print {
+    display: none !important;
+  }
+
+  /* El overlay deja de ser un panel flotante oscuro */
+  .modal-overlay {
+    position: static !important;
+    display: block !important;
+    background: none !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+  }
+
+  .modal-content {
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    max-width: none !important;
+    width: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+  }
+
+  .modal-body {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .ficha {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

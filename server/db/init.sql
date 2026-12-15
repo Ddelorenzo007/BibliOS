@@ -70,7 +70,7 @@ CREATE INDEX idx_personas_apellido ON personas(apellido);
 
 CREATE TABLE obras (
     id                  SERIAL PRIMARY KEY,
-    isbn                VARCHAR(20) NOT NULL UNIQUE,
+    isbn                VARCHAR(20) UNIQUE, -- opcional: Postgres permite múltiples NULL en una columna UNIQUE
     titulo              VARCHAR(300) NOT NULL,
     subtitulo           VARCHAR(300),
     categoria           VARCHAR(100),
@@ -81,6 +81,15 @@ CREATE TABLE obras (
     idioma              VARCHAR(50),
     descripcion         TEXT,
     cabecera            VARCHAR(50),
+    -- Ampliación catalográfica (Bloque 2): datos para fichas UTN-FRLP
+    numeroClasificacion VARCHAR(100),  -- ej. 621.317-111
+    anchoCm             VARCHAR(50),   -- ej. 25 cm
+    paginacion          VARCHAR(100),  -- ej. pag. varia / 320 p.
+    serie               VARCHAR(255),  -- ej. Principles and applications in engineering
+    temaPrincipal       VARCHAR(150),  -- ej. ELECTRICIDAD
+    palabrasClave       TEXT,          -- ej. MEDICIONES, INSTRUMENTACIÓN
+    ubicacionEstanteria VARCHAR(100),  -- clasificación alfanumérica de estantería (ej. ETRICA h-4)
+    motivoBaja          TEXT, -- motivo obligatorio al dar de baja la obra
     estado              VARCHAR(20) NOT NULL DEFAULT 'activo'
                             CHECK (estado IN ('activo', 'inactivo')),
     fechaCreacion       TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -90,6 +99,7 @@ CREATE INDEX idx_obras_titulo ON obras(titulo);
 CREATE INDEX idx_obras_estado ON obras(estado);
 CREATE INDEX idx_obras_isbn ON obras(isbn);
 CREATE INDEX idx_obras_categoria ON obras(categoria);
+CREATE INDEX idx_obras_numero_clasificacion ON obras(numeroClasificacion);
 
 CREATE TABLE obra_personas (
     id          SERIAL PRIMARY KEY,
@@ -124,6 +134,7 @@ CREATE TABLE ejemplares (
     ubicacion           VARCHAR(100), -- Para el texto libre (ej. "Estante 5")
     tipoUbicacion       VARCHAR(50) DEFAULT 'deposito' CHECK (tipoUbicacion IN ('deposito', 'sala')), -- NUEVA COLUMNA
     estado              VARCHAR(20) NOT NULL DEFAULT 'disponible' CHECK (estado IN ('disponible', 'prestado', 'reservado', 'en_reparacion', 'extraviado', 'baja')),
+    motivoBaja          TEXT, -- motivo obligatorio al pasar el ejemplar a estado 'baja'
     fechaAlta           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -174,6 +185,7 @@ CREATE TABLE reservas (
                             CHECK (estado IN ('pendiente', 'atendida', 'cancelada', 'vencida')),
     fechaReserva        TIMESTAMPTZ NOT NULL DEFAULT now(),
     fechaAtencion       TIMESTAMPTZ,
+    fechaLimiteRetiro   TIMESTAMPTZ, -- 5 días desde que el ejemplar quedó apartado; NULL = reserva en espera (no vence)
     observaciones       TEXT
 );
 
@@ -221,8 +233,15 @@ CREATE INDEX idx_auditoria_fecha ON auditoria(fecha);
 -- ============================================================================
 CREATE TABLE ingresos (
     id              SERIAL PRIMARY KEY,
-    socioId         INTEGER NOT NULL REFERENCES socios(id) ON DELETE CASCADE,
+    socioId         INTEGER REFERENCES socios(id) ON DELETE CASCADE, -- NULL para no socios (visitantes externos)
     fechaHora       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    fechaHoraSalida TIMESTAMPTZ, -- NULL mientras la persona siga en la biblioteca
+    tipoSala        VARCHAR(20) NOT NULL DEFAULT 'silenciosa'
+                        CHECK (tipoSala IN ('parlante', 'silenciosa')),
+    esSocio         BOOLEAN NOT NULL DEFAULT TRUE,
+    nombreVisitante VARCHAR(150),
+    dniVisitante    VARCHAR(20),
+    especialidad    VARCHAR(100),
     observaciones   TEXT
 );
 
@@ -248,3 +267,68 @@ CREATE TABLE documentos_institucionales (
 
 CREATE INDEX idx_documentos_categoria ON documentos_institucionales(categoria);
 CREATE INDEX idx_documentos_estado ON documentos_institucionales(estado);
+
+
+-- ============================================================================
+-- MIGRACIONES IDÉMPOTENTES (para bases ya creadas antes de estos cambios)
+-- Se ejecutan también al arrancar el servidor vía server/db/migrate.js.
+-- ADD COLUMN IF NOT EXISTS / DROP NOT NULL no pierden datos existentes.
+-- ============================================================================
+ALTER TABLE obras ALTER COLUMN isbn DROP NOT NULL;
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS motivoBaja TEXT;
+ALTER TABLE reservas ADD COLUMN IF NOT EXISTS fechaLimiteRetiro TIMESTAMPTZ;
+ALTER TABLE ejemplares ADD COLUMN IF NOT EXISTS motivoBaja TEXT;
+
+-- Ampliación catalográfica (Bloque 2): campos para las fichas bibliotecarias.
+-- ADD COLUMN IF NOT EXISTS no pierde datos existentes.
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS numeroClasificacion VARCHAR(100);
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS anchoCm VARCHAR(50);
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS paginacion VARCHAR(100);
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS serie VARCHAR(255);
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS temaPrincipal VARCHAR(150);
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS palabrasClave TEXT;
+ALTER TABLE obras ADD COLUMN IF NOT EXISTS ubicacionEstanteria VARCHAR(100);
+CREATE INDEX IF NOT EXISTS idx_obras_numero_clasificacion ON obras(numeroClasificacion);
+
+-- Ampliación de Ingresos a Sala (Bloque 3): registro de visitas de no socios,
+-- tipo de sala, hora de salida y especialidad del visitante.
+-- ADD COLUMN IF NOT EXISTS / DROP NOT NULL no pierden datos existentes.
+ALTER TABLE ingresos ALTER COLUMN socioId DROP NOT NULL;
+ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS tipoSala VARCHAR(20) NOT NULL DEFAULT 'silenciosa';
+ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS fechaHoraSalida TIMESTAMPTZ;
+ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS esSocio BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS nombreVisitante VARCHAR(150);
+ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS dniVisitante VARCHAR(20);
+ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS especialidad VARCHAR(100);
+
+-- ============================================================================
+-- DONACIONES (Bloque 4)
+-- Módulo aparte con flujo de aprobación: una donación 'pendiente' puede
+-- aprobarse para incorporar sus ejemplares al catálogo (obras/tomos/ejemplares)
+-- o rechazarse. Las columnas camelCase se declaran sin comillas (Postgres las
+-- pliega a minúsculas); queries.js las remapea vía CAMEL_MAP.
+-- Se crea también al arrancar el servidor vía server/db/migrate.js para que
+-- no se pierda el volumen de Docker existente.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS donaciones (
+    id                  SERIAL PRIMARY KEY,
+    titulo              VARCHAR(255) NOT NULL,
+    autores             TEXT NOT NULL, -- uno o varios autores separados por coma o punto y coma
+    editorial           VARCHAR(150),
+    tomo                VARCHAR(50) DEFAULT 'Único',
+    valorLibro          NUMERIC(12, 2), -- valor estimado/declarado del libro
+    cantidad            INTEGER NOT NULL DEFAULT 1 CHECK (cantidad >= 1),
+    donanteNombre       VARCHAR(150) NOT NULL,
+    donanteDni          VARCHAR(20),
+    donanteContacto     VARCHAR(150),
+    fechaDonacion       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    estado              VARCHAR(20) NOT NULL DEFAULT 'pendiente'
+                            CHECK (estado IN ('pendiente', 'aprobada', 'rechazada')),
+    obraIdCreada        INTEGER REFERENCES obras(id) ON DELETE SET NULL,
+    observaciones       TEXT,
+    usuarioId           INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    fechaAprobacion     TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_donaciones_estado ON donaciones(estado);
+CREATE INDEX IF NOT EXISTS idx_donaciones_fechadonacion ON donaciones(fechadonacion);

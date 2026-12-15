@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LogOut, Sun, Moon, LayoutDashboard, Repeat, Users, Book, UserCog, FileText, LogIn, ShieldCheck, BarChart3
+  LogOut, Sun, Moon, LayoutDashboard, Repeat, Users, Book, UserCog, FileText, LogIn, ShieldCheck, BarChart3, Gift
 } from 'lucide-react';
 import './sidebar.css';
 import { useAuth } from './hooks/useAuth.js';
@@ -77,6 +77,10 @@ export default function Sidebar({ isOpen, onClose }) {
           <Link to="/ingresos" className={`nav-item ${isActive('/ingresos')}`}>
             <LogIn size={20} />
             <span>Ingresos</span>
+          </Link>
+          <Link to="/donaciones" className={`nav-item ${isActive('/donaciones')}`}>
+            <Gift size={20} />
+            <span>Donaciones</span>
           </Link>
           <Link to="/reportes" className={`nav-item ${isActive('/reportes')}`}>
             <BarChart3 size={20} />

@@ -9,6 +9,7 @@ import Sidebar from './Sidebar.jsx';
 import { useData } from './context/DataContext.jsx';
 import { showAlert, showWarning, showError } from './utils/dialog.js';
 import { isWithinDateRange } from './utils/dateFilter.js';
+import { obtenerInfoHorarioVerano } from './utils/horarioVerano.js';
 
 export default function Prestamos() {
   const {
@@ -39,6 +40,7 @@ export default function Prestamos() {
   const [sancionMotivo, setSancionMotivo] = useState('');
   const [sancionDias, setSancionDias] = useState(7);
   const [sancionObs, setSancionObs] = useState('');
+  const [sancionPrevias, setSancionPrevias] = useState(0);
 
   const [ejemplarSearch, setEjemplarSearch] = useState('');
   const [ejemplaresEncontrados, setEjemplaresEncontrados] = useState([]);
@@ -210,7 +212,7 @@ export default function Prestamos() {
       if (resultado?.reservaAtendida) {
         await showAlert({
           message: 'Devolución registrada',
-          detail: 'Este ejemplar tenía una reserva pendiente: quedó apartado (estado "Reservado") para ese socio, en vez de disponible para todos.'
+          detail: 'Este ejemplar tenía una reserva pendiente: quedó apartado (estado "Reservado") para ese socio, en vez de disponible para todos. Tiene 5 días para retirarlo.'
         });
       } else if (resultado?.conMora) {
         await showWarning({ message: 'Devolución con mora', detail: 'Este préstamo se devolvió fuera de término. Podés usar "Devolver y sancionar" si corresponde aplicar una sanción.' });
@@ -223,6 +225,7 @@ export default function Prestamos() {
 
   const abrirModalDevolverYSancionar = (prestamo) => {
     setPrestamoSancionar(prestamo);
+    setSancionPrevias(sociosById[prestamo.socioId]?.cantidadSancionesPrevias ?? 0);
     setSancionMotivo(
       prestamo.estado === 'vencido'
         ? `Devolución fuera de término en préstamo #${prestamo.id} (${prestamo.obraTitulo || 'material bibliográfico'})`
@@ -239,16 +242,16 @@ export default function Prestamos() {
       await showWarning({ message: 'Falta el motivo', detail: 'Ingresá el motivo de la sanción.' });
       return;
     }
-    const dias = Math.max(1, parseInt(sancionDias, 10) || 7);
-    const fechaFin = new Date();
-    fechaFin.setDate(fechaFin.getDate() + dias);
+    // diasBase: días de atraso. El backend aplica el escalonamiento automático
+    // según las sanciones previas del socio (×1, ×5, 365 días, permanente).
+    const diasBase = Math.max(1, parseInt(sancionDias, 10) || 7);
 
     try {
       const resultado = await window.electronAPI.devolverLibro(prestamoSancionar.id);
       await window.electronAPI.aplicarSancion({
         socioId: prestamoSancionar.socioId,
         motivo: sancionMotivo.trim(),
-        fechaFin: fechaFin.toISOString(),
+        diasBase,
         observaciones: sancionObs.trim() || null
       });
 
@@ -257,11 +260,15 @@ export default function Prestamos() {
       if (typeof refreshSocios === 'function') refreshSocios();
       setPrestamoSancionar(null);
 
+      const detalleSancion = escalaSancion.permanente
+        ? 'se aplicó una SANCION PERMANENTE al socio'
+        : `se aplicó una sanción vigente de ${escalaSancion.dias} día(s) al socio`;
+
       await showAlert({
         message: 'Devolución y sanción registradas',
         detail: resultado?.reservaAtendida
-          ? `Se registró la devolución (ejemplar apartado para reserva pendiente) y se sancionó al socio por ${dias} día(s).`
-          : `Se registró la devolución del ejemplar y se aplicó una sanción vigente de ${dias} día(s) al socio.`
+          ? `Se registró la devolución (ejemplar apartado para reserva pendiente) y ${detalleSancion}.`
+          : `Se registró la devolución del ejemplar y ${detalleSancion}.`
       });
     } catch (error) {
       console.error('Error en devolver y sancionar:', error);
@@ -361,6 +368,20 @@ export default function Prestamos() {
     devueltos: (prestamosRaw || []).filter(p => p.estado === 'devuelto').length
   };
 
+  // Escalonamiento automático de sanciones (espejo del backend):
+  // 1ª: diasBase × 1 · 2ª: ×5 · 3ª: 365 días (1 año) · 4ª o más: permanente
+  const escalaSancion = React.useMemo(() => {
+    const base = Math.max(1, parseInt(sancionDias, 10) || 7);
+    const nivel = sancionPrevias + 1;
+    if (nivel >= 4) return { nivel, permanente: true, dias: null, texto: `4ª sanción o superior (${sancionPrevias} previas): la sanción será PERMANENTE` };
+    if (nivel === 3) return { nivel, permanente: false, dias: 365, texto: '3ª sanción (2 previas): 365 días (1 año)' };
+    if (nivel === 2) return { nivel, permanente: false, dias: base * 5, texto: `2ª sanción (1 previa): ${base * 5} días (5 × ${base} días de atraso)` };
+    return { nivel, permanente: false, dias: base, texto: `1ª sanción (0 previas): ${base} día(s) (días de atraso)` };
+  }, [sancionPrevias, sancionDias]);
+
+  // Aviso de Horario de Verano (receso diciembre – inicio de clases)
+  const infoVerano = obtenerInfoHorarioVerano();
+
   const formatFecha = (fecha) => fecha ? new Date(fecha).toLocaleDateString('es-AR') : '—';
 
   return (
@@ -424,7 +445,27 @@ export default function Prestamos() {
             {showForm && (
               <section className="form-section" aria-labelledby="form-prestamo-title">
                 <h3 id="form-prestamo-title">Nuevo Préstamo</h3>
-                <p style={{ fontSize: '0.85rem', opacity: 0.7, marginTop: '-0.5rem' }}>La fecha de devolución se calcula automáticamente a 14 días desde hoy.</p>
+                <p style={{ fontSize: '0.85rem', opacity: 0.7, marginTop: '-0.5rem' }}>
+                  {infoVerano.enReceso
+                    ? 'Rige el horario de verano: la devolución prevista es el 1 de marzo (no 14 días desde hoy).'
+                    : 'La fecha de devolución se calcula automáticamente a 14 días desde hoy.'}
+                </p>
+                {infoVerano.enReceso && (
+                  <div className="alerta-sala" role="alert" style={{ borderColor: '#f59e0b' }}>
+                    <AlertTriangle size={16} color="#f59e0b" />
+                    <span>
+                      <strong>Horario de verano</strong> (receso diciembre – inicio de clases): los préstamos creados entre el 15 de diciembre y fines de febrero vencen el <strong>1 de marzo</strong>.
+                    </span>
+                  </div>
+                )}
+                {infoVerano.topadoDiciembre && (
+                  <div className="alerta-sala" role="alert" style={{ borderColor: '#f59e0b' }}>
+                    <AlertTriangle size={16} color="#f59e0b" />
+                    <span>
+                      A 14 días desde hoy se entraría en el receso de verano: la devolución prevista se topa al <strong>14 de diciembre</strong> (2ª semana de diciembre).
+                    </span>
+                  </div>
+                )}
                 <form onSubmit={handleSubmit} className="prestamo-form">
                   <div className="form-row">
                     <div className="form-group searchable-dropdown">
@@ -836,6 +877,7 @@ export default function Prestamos() {
                       <th scope="col">Obra</th>
                       <th scope="col">Socio</th>
                       <th scope="col">Fecha</th>
+                      <th scope="col">Límite de retiro</th>
                       <th scope="col">Estado</th>
                       <th scope="col">Acciones</th>
                     </tr>
@@ -847,6 +889,13 @@ export default function Prestamos() {
                         <td><div className="book-info"><Book size={14} /><span>{reserva.obraTitulo}</span></div></td>
                         <td><div className="user-info"><User size={14} /><span>{reserva.socioNombre} {reserva.socioApellido}</span></div></td>
                         <td><div className="date-info"><Calendar size={14} /><span>{formatFecha(reserva.fechaReserva)}</span></div></td>
+                        <td>
+                          {reserva.estado === 'pendiente'
+                            ? (reserva.ejemplarAsignadoId
+                              ? <div className="date-info"><Calendar size={14} /><span>{reserva.fechaLimiteRetiro ? formatFecha(reserva.fechaLimiteRetiro) : '—'}</span></div>
+                              : <span style={{ opacity: 0.7, fontSize: '0.85rem' }}>No vence (en espera)</span>)
+                            : <span style={{ opacity: 0.7, fontSize: '0.85rem' }}>—</span>}
+                        </td>
                         <td>
                           <span className="status-badge" style={{ backgroundColor: getEstadoColor(reserva.estado) }}>
                             {getEstadoIcon(reserva.estado)}{reserva.estado}
@@ -890,10 +939,17 @@ export default function Prestamos() {
               </div>
               <form onSubmit={handleConfirmarDevolverYSancionar} className="modal-body">
                 <p style={{ fontSize: '0.88rem', opacity: 0.85, marginBottom: '1rem' }}>
-                  Se registrará la devolución de <strong>{prestamoSancionar.obraTitulo}</strong> ({prestamoSancionar.numeroInventario}) y se aplicará una sanción vigente al socio <strong>{prestamoSancionar.socioNombre} {prestamoSancionar.socioApellido}</strong>.
+                  Se registrará la devolución de <strong>{prestamoSancionar.obraTitulo}</strong> ({prestamoSancionar.numeroInventario}) y se aplicará una sanción al socio <strong>{prestamoSancionar.socioNombre} {prestamoSancionar.socioApellido}</strong>.
                 </p>
+                <div className="alerta-sala" role="status" style={{ marginBottom: '1rem', borderColor: escalaSancion.permanente ? '#ef4444' : '#f59e0b' }}>
+                  <ShieldAlert size={16} />
+                  <span>
+                    El socio tiene <strong>{sancionPrevias}</strong> sanción/es previa/s. {escalaSancion.texto}.
+                    {' '}Ingresá los días de atraso como base; la duración final se calcula automáticamente.
+                  </span>
+                </div>
                 <div className="form-group">
-                  <label htmlFor="sancion-dias">Duración de la sanción (días) <span style={{ color: '#ef4444' }}>*</span></label>
+                  <label htmlFor="sancion-dias">Días de atraso (base de la sanción) <span style={{ color: '#ef4444' }}>*</span></label>
                   <input
                     id="sancion-dias"
                     type="number"

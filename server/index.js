@@ -9,6 +9,7 @@ const obrasRoutes = require('./routes/obras');
 const sociosRoutes = require('./routes/socios');
 const prestamosRoutes = require('./routes/prestamos');
 const otrosRoutes = require('./routes/otros');
+const { ejecutarMigraciones } = require('./db/migrate');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -43,6 +44,8 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, async () => {
     console.log(`BibliOS API escuchando en el puerto ${PORT}`);
+    // Migraciones idempotentes antes de atender cualquier query de negocio
+    await ejecutarMigraciones();
     // Igual que en la versión Electron/SQLite: si no hay usuarios cargados,
     // se crea uno ficticio para poder entrar mientras no exista integración
     // con el sistema real de autenticación de la Facultad.

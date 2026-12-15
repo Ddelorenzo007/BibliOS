@@ -29,7 +29,11 @@ router.post('/prestamos/:id/renovar', wrap(async (req, res) => {
 }));
 
 router.post('/prestamos/actualizar-vencidos', wrap(async (req, res) => {
-    res.json({ actualizados: await db.actualizarPrestamosVencidos() });
+    // Junto con los préstamos vencidos se actualizan las reservas vencidas
+    // (ejemplares apartados que el socio no retiró en los 5 días de plazo).
+    const actualizados = await db.actualizarPrestamosVencidos();
+    const reservasVencidas = await db.actualizarReservasVencidas();
+    res.json({ actualizados, reservasVencidas });
 }));
 
 // ----- Reservas -----

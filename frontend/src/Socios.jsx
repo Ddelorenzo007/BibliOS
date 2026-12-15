@@ -35,6 +35,7 @@ export default function Socios() {
   const [selectedSocio, setSelectedSocio] = useState(null);
   const [showDetails, setShowDetails] = useState(false);
   const [sancionesSocio, setSancionesSocio] = useState([]);
+  const [prestamosSocio, setPrestamosSocio] = useState([]);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [socioToDelete, setSocioToDelete] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -226,12 +227,20 @@ export default function Socios() {
   const abrirDetalle = async (socio) => {
     setSelectedSocio(socio);
     setShowDetails(true);
+    setPrestamosSocio([]);
     try {
       const sanciones = await window.electronAPI.getSancionesBySocio(socio.id);
       setSancionesSocio(sanciones || []);
     } catch (error) {
       console.error('Error al obtener sanciones:', error);
       setSancionesSocio([]);
+    }
+    try {
+      const prestamos = await window.electronAPI.getPrestamos({ socioId: socio.id });
+      setPrestamosSocio(prestamos || []);
+    } catch (error) {
+      console.error('Error al obtener préstamos del socio:', error);
+      setPrestamosSocio([]);
     }
   };
 
@@ -289,6 +298,20 @@ export default function Socios() {
     activos: socios.filter(s => s.estado === 'activo').length,
     sancionados: socios.filter(s => s.estado === 'sancionado').length,
     inactivos: socios.filter(s => s.estado === 'inactivo').length,
+  };
+
+  // ===== Historial de préstamos (modal de detalle del socio) =====
+  // Un préstamo se muestra como "Vencido" si su estado es 'vencido' o si
+  // sigue 'activo' pero ya pasó la fecha de devolución prevista.
+  const esPrestamoVencido = (p) => p.estado === 'vencido' || (p.estado === 'activo' && new Date(p.fechaDevolucionPrevista) < new Date());
+  const getEstadoPrestamo = (p) => p.estado === 'devuelto' ? 'Devuelto' : (esPrestamoVencido(p) ? 'Vencido' : 'Activo');
+  const getEstadoPrestamoColor = (estado) => estado === 'Devuelto' ? '#10b981' : (estado === 'Vencido' ? '#ef4444' : '#3b82f6');
+  const formatFechaCorta = (fecha) => fecha ? new Date(fecha).toLocaleDateString('es-AR') : '—';
+  const prestamosResumen = {
+    total: prestamosSocio.length,
+    activos: prestamosSocio.filter(p => getEstadoPrestamo(p) === 'Activo').length,
+    vencidos: prestamosSocio.filter(p => getEstadoPrestamo(p) === 'Vencido').length,
+    devueltos: prestamosSocio.filter(p => getEstadoPrestamo(p) === 'Devuelto').length,
   };
 
   return (
@@ -557,6 +580,58 @@ export default function Socios() {
                       )}
                     </div>
                   ))}
+                </div>
+
+                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+                  <h4 style={{ margin: '0 0 0.5rem 0' }}>Historial de Préstamos ({prestamosResumen.total})</h4>
+                  <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem', fontSize: '0.82rem' }}>
+                    <span><strong>Total:</strong> {prestamosResumen.total}</span>
+                    <span style={{ color: '#3b82f6' }}><strong>Activos:</strong> {prestamosResumen.activos}</span>
+                    <span style={{ color: '#ef4444' }}><strong>Vencidos:</strong> {prestamosResumen.vencidos}</span>
+                    <span style={{ color: '#10b981' }}><strong>Devueltos:</strong> {prestamosResumen.devueltos}</span>
+                  </div>
+                  {prestamosSocio.length === 0 && (
+                    <p style={{ fontSize: '0.85rem', opacity: 0.7 }}>Sin préstamos registrados para este socio.</p>
+                  )}
+                  {prestamosSocio.length > 0 && (
+                    <div style={{ maxHeight: '260px', overflowY: 'auto' }}>
+                      <table className="socios-table" style={{ fontSize: '0.82rem' }}>
+                        <thead>
+                          <tr>
+                            <th>Obra / Ejemplar</th>
+                            <th>Fecha de préstamo</th>
+                            <th>Vencimiento previsto</th>
+                            <th>Fecha de devolución</th>
+                            <th>Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {prestamosSocio.map(p => {
+                            const estado = getEstadoPrestamo(p);
+                            return (
+                              <tr key={p.id}>
+                                <td>
+                                  <strong>{p.obraTitulo || '[Ejemplar eliminado]'}</strong>
+                                  <div style={{ fontSize: '0.75rem', opacity: 0.7 }}>
+                                    {p.numeroInventario ? `Ejemplar N° ${p.numeroInventario}` : 'Sin número de inventario'}
+                                    {p.autoresTexto ? ` · ${p.autoresTexto}` : ''}
+                                  </div>
+                                </td>
+                                <td>{formatFechaCorta(p.fechaPrestamo)}</td>
+                                <td>{formatFechaCorta(p.fechaDevolucionPrevista)}</td>
+                                <td>{p.fechaDevolucionReal ? formatFechaCorta(p.fechaDevolucionReal) : '—'}</td>
+                                <td>
+                                  <span className="status-badge" style={{ backgroundColor: getEstadoPrestamoColor(estado) }}>
+                                    {estado}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
